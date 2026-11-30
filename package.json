@@ -139,6 +139,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "better-sqlite3": "^12.1.1",
+    "hash-wasm": "^4.13.0",
     "intelephense": "^1.12.6",
     "js-yaml": "^4.1.1",
     "monacopilot": "^1.2.7",
