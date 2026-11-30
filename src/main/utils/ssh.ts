@@ -1,14 +1,46 @@
 import { Client, ConnectConfig, SFTPWrapper } from 'ssh2'
 import { readFileSync } from 'fs'
 import { ConnectionConfig } from '../../types/ssh.type'
+import { convertPpkToOpenSshKey, isPpkPrivateKey } from './ppk'
 import fs from 'fs'
+
+export interface PrivateKeyAuth {
+  privateKey: string
+  passphrase: string | undefined
+}
+
+export const loadPrivateKeyAuth = async (
+  privateKeyPath: string | undefined,
+  passphrase: string | undefined
+): Promise<PrivateKeyAuth> => {
+  if (!privateKeyPath) {
+    throw new Error('Private key path is required')
+  }
+
+  let content: string
+  try {
+    content = readFileSync(privateKeyPath, 'utf8')
+  } catch {
+    throw new Error(`Unable to read the private key: ${privateKeyPath}`)
+  }
+
+  if (isPpkPrivateKey(content)) {
+    // The converted key is unencrypted, so the passphrase must not be handed to ssh2
+    return { privateKey: await convertPpkToOpenSshKey(content, passphrase), passphrase: undefined }
+  }
+
+  return { privateKey: content, passphrase }
+}
 
 export class SSH {
   private readonly config: ConnectConfig
+  private readonly connectionConfig: ConnectionConfig
   private conn: Client
   private isConnected: boolean
+  private authPrepared: boolean
 
   constructor(connectionConfig: ConnectionConfig) {
+    this.connectionConfig = connectionConfig
     this.config = {
       host: connectionConfig.host,
       port: connectionConfig.port,
@@ -18,24 +50,36 @@ export class SSH {
       passphrase: '',
       authHandler: undefined,
     }
-    if (connectionConfig.auth_type === 'password' && connectionConfig.password) {
-      this.config.password = connectionConfig.password
-      this.config.authHandler = ['password']
-    }
-    if (connectionConfig.auth_type === 'key' && connectionConfig.privateKey) {
-      try {
-        this.config.privateKey = readFileSync(connectionConfig.privateKey, 'utf8')
-        this.config.passphrase = connectionConfig.passphrase
-      } catch (error: any) {
-        //
-      }
-      this.config.authHandler = ['publickey']
-    }
     this.conn = new Client()
     this.isConnected = false
+    this.authPrepared = false
+  }
+
+  private async prepareAuth(): Promise<void> {
+    const { auth_type, password, privateKey, passphrase } = this.connectionConfig
+
+    if (auth_type === 'password' && password) {
+      this.config.password = password
+      this.config.authHandler = ['password']
+      return
+    }
+
+    if (auth_type !== 'key') {
+      return
+    }
+
+    this.config.authHandler = ['publickey']
+    const key = await loadPrivateKeyAuth(privateKey, passphrase)
+    this.config.privateKey = key.privateKey
+    this.config.passphrase = key.passphrase
   }
 
   async connect(): Promise<void> {
+    if (!this.authPrepared) {
+      await this.prepareAuth()
+      this.authPrepared = true
+    }
+
     return new Promise((resolve, reject) => {
       this.conn
         .on('ready', () => {

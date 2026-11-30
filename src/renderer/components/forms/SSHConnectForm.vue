@@ -122,7 +122,12 @@
       <FormField v-if="form.auth_type === 'key'" label="Passphrase" divider>
         <TextInput class="w-full" id="passphrase" type="password" v-model="form.passphrase" />
       </FormField>
-      <FormField v-if="form.auth_type === 'key'" label="Private Key Path" divider>
+      <FormField
+        v-if="form.auth_type === 'key'"
+        label="Private Key Path"
+        description="OpenSSH, PEM, and PuTTY (.ppk) keys are supported"
+        divider
+      >
         <TextInput
           class="w-full"
           id="key"
