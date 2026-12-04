@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFile, spawn } from 'child_process'
 import { app } from 'electron'
 import { EventEmitter } from 'events'
+import { createHash } from 'crypto'
+import { readFileSync } from 'fs'
+import path from 'path'
 import DockerClient from './docker'
 
 vi.mock('../utils/ssh', () => ({
@@ -54,6 +57,7 @@ const createChildProcess = () => {
 describe('DockerClient', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.spyOn(DockerClient.prototype as any, 'provisionStreamingClient').mockResolvedValue(undefined)
     mockSettings.queryLog = false
     mockSettings.outputMode = 'output'
     ;(app as any).isPackaged = false
@@ -61,6 +65,24 @@ describe('DockerClient', () => {
       configurable: true,
       value: '/app/resources',
     })
+  })
+
+  it('verifies a newly copied client before publishing its hash path', async () => {
+    ;(DockerClient.prototype as any).provisionStreamingClient.mockRestore()
+    ;(app as any).isPackaged = true
+    Object.defineProperty(process, 'resourcesPath', { configurable: true, value: process.cwd() })
+    const client = new DockerClient({ type: 'docker', container_name: 'my-container', php_version: '8.4' } as any)
+    const hash = createHash('sha256')
+      .update(readFileSync(path.join(process.cwd(), 'public/client-8.4.phar')))
+      .digest('hex')
+    const run = vi.spyOn(client as any, 'runLocalDocker').mockImplementation(async (args: string[]) => {
+      if (args.includes('-r') && args.some(arg => arg.endsWith('.tmp'))) return hash
+      return ''
+    })
+    await (client as any).provisionStreamingClient()
+    expect(client.connection.client_path).toContain(hash)
+    expect(run.mock.calls.some(([args]) => args.includes('cp'))).toBe(true)
+    expect(run.mock.calls.some(([args]) => args.includes('mv'))).toBe(true)
   })
 
   it('connects through SSH when the connection has SSH settings', async () => {
@@ -253,6 +275,7 @@ describe('DockerClient', () => {
         'execute-stream',
         expect.any(String),
         '--query-log=false',
+        `--tweakphp-run=${client.executionToken}`,
       ],
       { shell: false, windowsHide: true }
     )
@@ -409,7 +432,7 @@ describe('DockerClient', () => {
         'my-container',
         'sh',
         '-c',
-        expect.stringContaining("grep -q -- 'client.phar' /proc/4321/cmdline"),
+        expect.stringContaining(`grep -q -- '--tweakphp-run=${client.executionToken}' /proc/4321/cmdline`),
       ],
       expect.objectContaining({ shell: false, timeout: 5_000 }),
       expect.any(Function)

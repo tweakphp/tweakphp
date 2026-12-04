@@ -9,6 +9,7 @@ const { prepareExecutionMock } = vi.hoisted(() => ({
 
 vi.mock('../stores/execution-events', () => ({
   prepareExecution: prepareExecutionMock,
+  getExecutionRunId: vi.fn(() => 'test-run'),
 }))
 
 const createTab = (): Tab =>
@@ -75,13 +76,14 @@ describe('useCodeExecution', () => {
 
     composable.executeHandler()
 
-    expect(prepareExecutionMock).toHaveBeenCalledWith(5, true)
+    expect(prepareExecutionMock).toHaveBeenCalledWith(5, true, expect.any(String))
     expect(executeStore.startExecution).toHaveBeenCalledWith(5)
     expect(window.ipcRenderer.send).toHaveBeenCalledWith('client.execute', {
       connection: { type: 'local' },
       code: tab.value.code,
       loader: '',
       tabId: 5,
+      runId: expect.any(String),
       streaming: true,
     })
   })
@@ -91,7 +93,7 @@ describe('useCodeExecution', () => {
 
     composable.executeHandler()
 
-    expect(prepareExecutionMock).toHaveBeenCalledWith(5, false)
+    expect(prepareExecutionMock).toHaveBeenCalledWith(5, false, expect.any(String))
   })
 
   it('ignores a run request while this tab is already executing', () => {
@@ -123,7 +125,7 @@ describe('useCodeExecution', () => {
 
     composable.stopHandler()
 
-    expect(window.ipcRenderer.send).toHaveBeenCalledWith('client.execute.stop', { tabId: 5 })
+    expect(window.ipcRenderer.send).toHaveBeenCalledWith('client.execute.stop', { tabId: 5, runId: 'test-run' })
   })
 
   it('uses the selected code when the editor has a selection', () => {

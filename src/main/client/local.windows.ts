@@ -230,7 +230,8 @@ export const executeStreamingWindows = (
   code: string,
   loader?: string,
   onEvent?: (event: any) => void,
-  onChild?: (child: ChildProcess) => void
+  onChild?: (child: ChildProcess) => void,
+  executionToken?: string
 ): Promise<void> => {
   return new Promise(resolve => {
     const targetPath = connection.path
@@ -261,6 +262,7 @@ export const executeStreamingWindows = (
       args.push(`--loader=${base64Encode(loader)}`)
     }
     args.push(queryLogArg())
+    if (executionToken) args.push(`--tweakphp-run=${executionToken}`)
 
     const child = spawn(phpPath || 'php', args, {
       windowsHide: true,

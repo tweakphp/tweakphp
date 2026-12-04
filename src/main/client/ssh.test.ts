@@ -153,7 +153,7 @@ describe('SSHClient', () => {
     await client.stop(4321)
 
     const script = mockSSHInstance.exec.mock.calls[0][0] as string
-    expect(script).toContain("grep -q -- 'client-8.3.phar' /proc/4321/cmdline")
+    expect(script).toContain(`grep -q -- '--tweakphp-run=${client.executionToken}' /proc/4321/cmdline`)
     expect(script).toContain('kill -TERM 4321')
     expect(mockSSHInstance.exec).toHaveBeenCalledWith(script, 5_000)
     expect(mockSSHInstance.interrupt).not.toHaveBeenCalled()

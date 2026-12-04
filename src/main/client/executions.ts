@@ -4,6 +4,7 @@ import { Client } from './client.interface'
 interface RunningExecution {
   tabId: number
   client: Client
+  runId?: string
   pid?: number
   child?: ChildProcess
   stopped: boolean
@@ -20,8 +21,8 @@ const SIGKILL_GRACE_MS = 2_000
 // Gate 3: wait for the remote kill to take effect before escalating
 const STOP_ESCALATION_MS = 5_000
 
-export const registerExecution = (tabId: number, client: Client): void => {
-  running.set(tabId, { tabId, client, stopped: false })
+export const registerExecution = (tabId: number, client: Client, runId?: string): void => {
+  running.set(tabId, { tabId, client, runId, stopped: false })
 }
 
 export const unregisterExecution = (tabId: number, client?: Client): void => {
@@ -38,9 +39,9 @@ export const isExecutionStopped = (tabId: number): boolean => {
   return running.get(tabId)?.stopped ?? false
 }
 
-export const setExecutionPid = (tabId: number, pid: number): void => {
+export const setExecutionPid = (tabId: number, pid: number, client?: Client): void => {
   const execution = running.get(tabId)
-  if (!execution) {
+  if (!execution || (client && execution.client !== client)) {
     return
   }
   execution.pid = pid
@@ -52,13 +53,13 @@ export const setExecutionPid = (tabId: number, pid: number): void => {
   }
 }
 
-export const setExecutionChild = (tabId: number, child: ChildProcess): void => {
+export const setExecutionChild = (tabId: number, child: ChildProcess, client?: Client): void => {
   const execution = running.get(tabId)
-  if (!execution) {
+  if (!execution || (client && execution.client !== client)) {
     return
   }
   execution.child = child
-  if (execution.stopped) {
+  if (execution.stopped && !execution.client.preserveTransportOnStop?.()) {
     killChild(child)
   }
 }
@@ -80,7 +81,8 @@ export const stopExecution = async (tabId: number, callbacks: StopCallbacks = {}
   }
   execution.stopped = true
 
-  if (remoteHandleAlive(execution)) {
+  const preserveTransport = execution.client.preserveTransportOnStop?.() ?? false
+  if (remoteHandleAlive(execution) && (!preserveTransport || execution.pid)) {
     try {
       await execution.client.stop?.(execution.pid, 'TERM')
     } catch (error) {
@@ -88,7 +90,7 @@ export const stopExecution = async (tabId: number, callbacks: StopCallbacks = {}
     }
   }
 
-  killChild(execution.child)
+  if (!preserveTransport) killChild(execution.child)
   scheduleEscalation(tabId, execution, callbacks)
 
   return true
@@ -100,10 +102,11 @@ const scheduleEscalation = (tabId: number, execution: RunningExecution, callback
     if (!remoteHandleAlive(execution)) return
 
     // still alive after SIGTERM: escalate to the identity-checked SIGKILL
-    void Promise.resolve(execution.client.stop?.(execution.pid, 'KILL')).catch((error: unknown) => {
-      console.error('Failed to force-stop remote execution', error)
-    })
-    killChild(execution.child)
+    if (execution.pid || !execution.client.preserveTransportOnStop?.())
+      void Promise.resolve(execution.client.stop?.(execution.pid, 'KILL')).catch((error: unknown) => {
+        console.error('Failed to force-stop remote execution', error)
+      })
+    if (!execution.client.preserveTransportOnStop?.()) killChild(execution.child)
 
     const finalTimer: ReturnType<typeof setTimeout> = setTimeout(() => {
       if (running.get(tabId) !== execution) return
@@ -112,6 +115,7 @@ const scheduleEscalation = (tabId: number, execution: RunningExecution, callback
       // survived SIGKILL: unkillable (D-state) — report and drop the transport
       // so the UI unblocks instead of hanging until the execution timeout
       void Promise.resolve(execution.client.stop?.()).catch(() => {})
+      killChild(execution.child)
       callbacks.onNotTerminable?.()
     }, STOP_ESCALATION_MS)
     ;(finalTimer as any).unref?.()

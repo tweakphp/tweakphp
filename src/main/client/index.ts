@@ -17,7 +17,8 @@ import {
 } from './executions'
 
 const STOPPED_MESSAGE = 'Execution stopped by user'
-const NOT_TERMINABLE_MESSAGE = 'Execution could not be terminated (process is in an uninterruptible state)'
+const REMOTE_STOP_UNCONFIRMED_MESSAGE = 'Stop requested; remote process termination could not be confirmed'
+const NOT_TERMINABLE_MESSAGE = 'Could not confirm that execution stopped'
 import { completePhpStatement } from './complete-php-statement'
 
 export const init = async () => {
@@ -60,42 +61,53 @@ const stop = async (event: Electron.IpcMainEvent, payload: any) => {
   if (!payload || typeof payload.tabId !== 'number') {
     return
   }
+  const current = getExecution(payload.tabId)
+  if (current && current.runId !== payload.runId) return
+  const run = payload.runId === undefined ? {} : { runId: payload.runId }
   const stopped = await stopExecution(payload.tabId, {
     onNotTerminable: () => {
       event.reply('client.execute.stream', {
         tabId: payload.tabId,
-        event: { type: 'output', index: 0, data: NOT_TERMINABLE_MESSAGE },
+        ...run,
+        event: { type: 'status', data: NOT_TERMINABLE_MESSAGE },
       })
-      event.reply('client.execute.reply', { tabId: payload.tabId, streamingDone: true })
+      event.reply('client.execute.reply', { tabId: payload.tabId, ...run, streamingDone: true })
     },
   })
   if (!stopped && !getExecution(payload.tabId)) {
     // nothing running for this tab: let the renderer reset its executing state
-    event.reply('client.execute.reply', { tabId: payload.tabId, streamingDone: true })
+    event.reply('client.execute.reply', { tabId: payload.tabId, ...run, streamingDone: true })
   }
 }
 
 const execute = async (event: Electron.IpcMainEvent, payload: any) => {
   const client = getClient(payload)
   const tabId = payload.tabId
+  const run = payload.runId === undefined ? {} : { runId: payload.runId }
 
   const hasTabId = typeof tabId === 'number'
   if (hasTabId) {
-    registerExecution(tabId, client)
+    registerExecution(tabId, client, payload.runId)
   }
 
   const stoppedReply = () => {
     event.reply('client.execute.stream', {
       tabId,
-      event: { type: 'output', index: 0, data: STOPPED_MESSAGE },
+      ...run,
+      event: {
+        type: 'status',
+        data: client.preserveTransportOnStop?.() ? REMOTE_STOP_UNCONFIRMED_MESSAGE : STOPPED_MESSAGE,
+      },
     })
-    event.reply('client.execute.reply', { tabId, streamingDone: true })
+    event.reply('client.execute.reply', { tabId, ...run, streamingDone: true })
   }
 
   try {
     await client.connect()
 
-    if (hasTabId && isExecutionStopped(tabId)) {
+    if (hasTabId && getExecution(tabId)?.client !== client) return
+
+    if (hasTabId && getExecution(tabId)?.client === client && isExecutionStopped(tabId)) {
       stoppedReply()
       return
     }
@@ -106,6 +118,7 @@ const execute = async (event: Electron.IpcMainEvent, payload: any) => {
     if (typeof client.executeStreaming === 'function') {
       event.reply('client.execute.stream', {
         tabId,
+        ...run,
         event: { type: 'started' },
       })
 
@@ -117,28 +130,31 @@ const execute = async (event: Electron.IpcMainEvent, payload: any) => {
             streamEvent &&
             typeof streamEvent === 'object' &&
             streamEvent.type === 'started' &&
-            typeof streamEvent.pid === 'number'
+            typeof streamEvent.pid === 'number' &&
+            (!client.preserveTransportOnStop?.() || streamEvent.run_token === client.executionToken)
           ) {
-            setExecutionPid(tabId, streamEvent.pid)
+            setExecutionPid(tabId, streamEvent.pid, client)
           }
           event.reply('client.execute.stream', {
             tabId,
+            ...run,
             event: streamEvent,
           })
         },
         (child: any) => {
           if (hasTabId) {
-            setExecutionChild(tabId, child)
+            setExecutionChild(tabId, child, client)
           }
-        }
+        },
+        () => hasTabId && (getExecution(tabId)?.client !== client || isExecutionStopped(tabId))
       )
 
-      if (hasTabId && isExecutionStopped(tabId)) {
+      if (hasTabId && getExecution(tabId)?.client === client && isExecutionStopped(tabId)) {
         stoppedReply()
         return
       }
 
-      event.reply('client.execute.reply', { tabId, streamingDone: true })
+      event.reply('client.execute.reply', { tabId, ...run, streamingDone: true })
       return
     }
 
@@ -161,13 +177,13 @@ const execute = async (event: Electron.IpcMainEvent, payload: any) => {
       }
     }
 
-    event.reply('client.execute.reply', { tabId, output: output ?? result })
+    event.reply('client.execute.reply', { tabId, ...run, output: output ?? result })
   } catch (error: any) {
-    if (hasTabId && isExecutionStopped(tabId)) {
+    if (hasTabId && getExecution(tabId)?.client === client && isExecutionStopped(tabId)) {
       stoppedReply()
       return
     }
-    event.reply('client.execute.reply', { tabId, error })
+    event.reply('client.execute.reply', { tabId, ...run, error })
   } finally {
     if (hasTabId) {
       unregisterExecution(tabId, client)

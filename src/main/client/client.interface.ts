@@ -2,6 +2,7 @@ import type { ChildProcess } from 'child_process'
 import type { StopSignal } from '../utils/stop-command'
 
 export interface Client {
+  executionToken?: string
   connect: () => Promise<void>
   setup: () => Promise<void>
   action: (type: string, data?: any) => Promise<any>
@@ -10,9 +11,11 @@ export interface Client {
     code: string,
     loader?: string,
     onEvent?: (event: any) => void,
-    onChild?: (child: ChildProcess) => void
+    onChild?: (child: ChildProcess) => void,
+    isCancelled?: () => boolean
   ) => Promise<void>
   stop?: (pid?: number, signal?: StopSignal) => Promise<void>
+  preserveTransportOnStop?: () => boolean
   /** Gate 1 for transports without a local child handle (ssh streams): false once the stream is gone */
   isRunning?: () => boolean
   info: (loader?: string) => Promise<string>

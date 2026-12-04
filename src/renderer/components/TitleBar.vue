@@ -16,6 +16,7 @@
   import VerticalSplitIcon from './icons/VerticalSplitIcon.vue'
   import { useSettingsStore } from '../stores/settings'
   import { useExecuteStore } from '../stores/execute'
+  import { getExecutionRunId } from '../stores/execution-events'
   import Toolbar from './Toolbar.vue'
   import { useTabsStore } from '../stores/tabs'
   import SecondaryButton from './SecondaryButton.vue'
@@ -43,7 +44,7 @@
   const stopExecution = () => {
     const tabId = tab.value?.id
     if (typeof tabId === 'number') {
-      window.ipcRenderer.send('client.execute.stop', { tabId })
+      window.ipcRenderer.send('client.execute.stop', { tabId, runId: getExecutionRunId(tabId) })
     }
   }
 

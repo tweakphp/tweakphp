@@ -7,7 +7,7 @@ import type { ConnectionConfig as SSHConnectionConfig } from '../../types/ssh.ty
 import type { ConnectionConfig as VaporConnectionConfig } from '../../types/vapor.type'
 import type { Loader } from '../../types/loader.type'
 import type { Settings } from '../../types/settings.type'
-import { prepareExecution } from '../stores/execution-events'
+import { getExecutionRunId, prepareExecution } from '../stores/execution-events'
 
 type ConnectionConfig =
   LocalConnectionConfig | SSHConnectionConfig | VaporConnectionConfig | DockerConnectionConfig | KubectlConnectionConfig
@@ -71,7 +71,8 @@ export function useCodeExecution(options: {
     const code = selected !== '' ? selected : options.tab.value.code
     const streaming = !!options.settingsStore.settings.streaming
 
-    prepareExecution(options.tab.value.id, streaming)
+    const runId = crypto.randomUUID()
+    prepareExecution(options.tab.value.id, streaming, runId)
     options.executeStore.startExecution(options.tab.value.id)
 
     window.ipcRenderer.send('client.execute', {
@@ -79,12 +80,16 @@ export function useCodeExecution(options: {
       code,
       loader: getLoader(loader ?? ''),
       tabId: options.tab.value.id,
+      runId,
       streaming,
     })
   }
 
   const stopHandler = () => {
-    window.ipcRenderer.send('client.execute.stop', { tabId: options.tab.value.id })
+    window.ipcRenderer.send('client.execute.stop', {
+      tabId: options.tab.value.id,
+      runId: getExecutionRunId(options.tab.value.id),
+    })
   }
 
   return { executeHandler, stopHandler, getLoader }

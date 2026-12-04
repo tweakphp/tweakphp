@@ -14,6 +14,7 @@ type ConnectionConfig =
   LocalConnectionConfig | SSHConnectionConfig | VaporConnectionConfig | DockerConnectionConfig | KubectlConnectionConfig
 
 interface ExecutionRunState {
+  runId: string | undefined
   receivedStreamOutput: boolean
   stagedResults: Result[] | null
 }
@@ -28,6 +29,7 @@ interface DetailEvent extends Event {
 
 type StreamEvent =
   | { type: 'started' }
+  | { type: 'status'; data: string }
   | { type: 'statement.started'; index: number; line: number; code: string }
   | { type: 'output'; index?: number; data: string; html?: string; implicit?: boolean }
   | {
@@ -69,6 +71,8 @@ const parseStreamEvent = (value: unknown): StreamEvent | null => {
   switch (value.type) {
     case 'started':
       return { type: 'started' }
+    case 'status':
+      return typeof value.data === 'string' ? { type: 'status', data: value.data } : null
     case 'statement.started':
       if (typeof value.index !== 'number' || typeof value.line !== 'number' || typeof value.code !== 'string')
         return null
@@ -131,9 +135,12 @@ const flushStagedResults = (tab: Tab, tabId: number) => {
 
 // Called by the composable when a run starts (before the IPC send): it seeds
 // the per-run state and resets the tab output according to the display mode.
-export const prepareExecution = (tabId: number, streaming: boolean) => {
+export const getExecutionRunId = (tabId: number): string | undefined => runs.get(tabId)?.runId
+
+export const prepareExecution = (tabId: number, streaming: boolean, runId?: string) => {
   const tabsStore = useTabsStore()
   runs.set(tabId, {
+    runId,
     receivedStreamOutput: false,
     stagedResults: streaming ? null : [],
   })
@@ -158,7 +165,7 @@ const handleExecuteStream = (event: Event) => {
   const tabsStore = useTabsStore()
   const tab = tabsStore.findTab(detail.tabId)
   const run = getRun(detail.tabId)
-  if (!tab || !run) return
+  if (!tab || !run || run.runId !== detail.runId) return
 
   const results = run.stagedResults ?? tab.result
 
@@ -231,6 +238,9 @@ const handleExecuteStream = (event: Event) => {
       if (streamEvent.implicit !== undefined) result.implicit = streamEvent.implicit
       result.htmlReady = true
     }
+  } else if (streamEvent.type === 'status') {
+    run.receivedStreamOutput = true
+    results.push({ line: 0, code: '', output: stripAnsi(streamEvent.data), html: '' })
   } else if (streamEvent.type === 'error') {
     run.receivedStreamOutput = true
     results.push(parseTweakPhpError(streamEvent.error ?? 'Error'))
@@ -249,6 +259,8 @@ const handleExecuteReply = (event: Event) => {
 
   const tabsStore = useTabsStore()
   const executeStore = useExecuteStore()
+  const activeRun = getRun(tabId)
+  if (!activeRun || activeRun.runId !== detail.runId) return
 
   if (detail.streamingDone === true) {
     const tab = tabsStore.findTab(tabId)

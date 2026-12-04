@@ -469,7 +469,14 @@ describe('LocalClient WSL Support', () => {
 
       expect(execFile).toHaveBeenCalledWith(
         'wsl',
-        ['-d', 'Ubuntu', '-e', 'sh', '-c', expect.stringContaining("grep -q -- 'client-8.3.phar' /proc/4321/cmdline")],
+        [
+          '-d',
+          'Ubuntu',
+          '-e',
+          'sh',
+          '-c',
+          expect.stringContaining(`grep -q -- '--tweakphp-run=${client.executionToken}' /proc/4321/cmdline`),
+        ],
         expect.objectContaining({ shell: false, timeout: 5_000 }),
         expect.any(Function)
       )
@@ -508,7 +515,7 @@ describe('LocalClient WSL Support', () => {
           expect.any(Function)
         )
         const script = (execFile as any).mock.calls.at(-1)[1][3] as string
-        expect(script).toContain("-match 'client-8\\.3\\.phar'")
+        expect(script).toContain(`-match '--tweakphp-run=${client.executionToken}'`)
         expect(script).toContain('taskkill /PID 4321 /T /F')
       } finally {
         platformSpy.mockRestore()

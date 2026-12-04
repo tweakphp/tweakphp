@@ -4,10 +4,12 @@ import { SSH } from '../utils/ssh'
 import { BaseClient } from './client.base'
 import { app } from 'electron'
 import path from 'path'
+import { createHash, randomBytes } from 'crypto'
+import { readFileSync } from 'fs'
 import { base64Encode } from '../utils/base64-encode'
 import { createStreamOutputParser } from './stream-output'
 import { buildPosixCommand } from '../utils/shell'
-import { buildPosixStopScript, clientStopPattern, StopSignal } from '../utils/stop-command'
+import { buildPosixStopScript, StopSignal } from '../utils/stop-command'
 import { getSettings } from '../settings'
 import { STOP_TIMEOUT_MS } from '../utils/timeouts'
 
@@ -114,14 +116,56 @@ export default class DockerClient extends BaseClient {
     }
   }
 
+  private async provisionStreamingClient(): Promise<void> {
+    const container = cleanParam(this.connection.container_name)
+    if (!container) throw new Error('Container is not selected')
+    const version = (this.connection.php_version || (await this.getPHPVersion())).match(/^\d+\.\d+/)?.[0]
+    if (!version) throw new Error('PHP version not found')
+    const localPath = app.isPackaged
+      ? path.join(process.resourcesPath, `public/client-${version}.phar`)
+      : path.join(__dirname, `../public/client-${version}.phar`)
+    const hash = createHash('sha256').update(readFileSync(localPath)).digest('hex')
+    const target = `/tmp/tweakphp-client-${version}-${hash}.phar`
+    const temporary = `${target}.${randomBytes(8).toString('hex')}.tmp`
+    const hostTemporary = `/tmp/tweakphp-upload-${randomBytes(16).toString('hex')}.phar`
+    const php = cleanParam(this.connection.php_path) || cleanParam(this.connection.php) || 'php'
+    const check = (file: string) =>
+      this.getContainerExecArgs(
+        container,
+        php,
+        '-r',
+        '$f=$argv[1]; echo is_file($f) ? hash_file("sha256", $f) : "";',
+        file
+      )
+    const docker = async (args: string[]) =>
+      this.ssh
+        ? this.ssh.exec(buildPosixCommand(await this.getDockerPath(), args), DOCKER_SETUP_TIMEOUT)
+        : this.runLocalDocker(args, DOCKER_SETUP_TIMEOUT)
+    if ((await docker(check(target))).trim() !== hash) {
+      try {
+        if (this.ssh) await this.ssh.uploadFile(localPath, hostTemporary)
+        await docker(['cp', this.ssh ? hostTemporary : localPath, `${container}:${temporary}`])
+        if ((await docker(check(temporary))).trim() !== hash) throw new Error('Client checksum mismatch')
+        await docker(['exec', '-u', '0', container, 'mv', '-f', temporary, target])
+      } finally {
+        if (this.ssh) await this.ssh.exec(buildPosixCommand('rm', ['-f', hostTemporary])).catch(() => {})
+        await docker(['exec', '-u', '0', container, 'rm', '-f', temporary]).catch(() => {})
+      }
+    }
+    this.connection.client_path = target
+  }
+
   async executeStreaming(
     code: string,
     loader?: string,
     onEvent?: (event: any) => void,
-    onChild?: (child: ChildProcess) => void
+    onChild?: (child: ChildProcess) => void,
+    isCancelled?: () => boolean
   ): Promise<void> {
     try {
       await this.ensureConnectionConfig()
+      await this.provisionStreamingClient()
+      if (isCancelled?.()) return
 
       const containerName = cleanParam(this.connection.container_name)!
       const phpPathVal = cleanParam(this.connection.php_path) || cleanParam(this.connection.php) || 'php'
@@ -141,6 +185,7 @@ export default class DockerClient extends BaseClient {
       }
       args.push(getQueryLogArg())
 
+      args.push(`--tweakphp-run=${this.executionToken}`)
       const parser = createStreamOutputParser(onEvent)
       if (this.ssh) {
         await this.ssh.execStream(
@@ -167,11 +212,15 @@ export default class DockerClient extends BaseClient {
     }
   }
 
+  preserveTransportOnStop(): boolean {
+    return true
+  }
+
   async stop(pid?: number, signal: StopSignal = 'TERM'): Promise<void> {
     const containerName = cleanParam(this.connection.container_name)
     if (containerName && pid) {
       // identity check + kill run as one command inside the container namespace
-      const script = buildPosixStopScript(pid, clientStopPattern(this.connection.client_path), signal)
+      const script = buildPosixStopScript(pid, `--tweakphp-run=${this.executionToken}`, signal)
       const args = this.getContainerExecArgs(containerName, 'sh', '-c', script)
       try {
         if (this.ssh) {

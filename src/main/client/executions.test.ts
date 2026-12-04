@@ -53,6 +53,18 @@ describe('execution registry', () => {
     expect(getExecution(1)?.child?.pid).toBe(4321)
   })
 
+  it('ignores a late pid or child belonging to a replaced execution', () => {
+    const oldClient = createClient()
+    const newClient = createClient()
+    registerExecution(1, oldClient as any, 'old')
+    registerExecution(1, newClient as any, 'new')
+    setExecutionPid(1, 123, oldClient as any)
+    setExecutionChild(1, createChild() as any, oldClient as any)
+    expect(getExecution(1)).toMatchObject({ client: newClient, runId: 'new' })
+    expect(getExecution(1)?.pid).toBeUndefined()
+    expect(getExecution(1)?.child).toBeUndefined()
+  })
+
   it('unregisters an execution', () => {
     registerExecution(1, createClient() as any)
     unregisterExecution(1)
@@ -159,6 +171,30 @@ describe('execution registry', () => {
     setExecutionPid(2, 4321)
 
     expect(stop).toHaveBeenLastCalledWith(4321, 'TERM')
+  })
+
+  it('keeps a remote transport open until the pid arrives and escalation completes', async () => {
+    vi.useFakeTimers()
+    try {
+      const stop = vi.fn().mockResolvedValue(undefined)
+      const client = { ...createClient(), stop, preserveTransportOnStop: () => true }
+      const child = createChild()
+      registerExecution(2, client as any)
+      setExecutionChild(2, child as any)
+      await stopExecution(2)
+      expect(stop).not.toHaveBeenCalled()
+      expect(child.kill).not.toHaveBeenCalled()
+      setExecutionPid(2, 4321)
+      expect(stop).toHaveBeenCalledWith(4321, 'TERM')
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(stop).toHaveBeenCalledWith(4321, 'KILL')
+      expect(child.kill).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(child.kill).toHaveBeenCalledWith('SIGTERM')
+    } finally {
+      unregisterExecution(2)
+      vi.useRealTimers()
+    }
   })
 
   it('returns false for an unknown tab', async () => {

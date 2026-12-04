@@ -4,7 +4,7 @@ import { app } from 'electron'
 import { ChildProcess, execFile } from 'child_process'
 import { ConnectionConfig } from '../../types/local.type'
 import { STOP_TIMEOUT_MS } from '../utils/timeouts'
-import { buildPosixStopScript, buildWindowsStopScript, clientStopPattern, StopSignal } from '../utils/stop-command'
+import { buildPosixStopScript, buildWindowsStopScript, StopSignal } from '../utils/stop-command'
 import { BaseClient } from './client.base'
 import {
   executeWindows,
@@ -32,6 +32,10 @@ export class LocalClient extends BaseClient {
     super(connection)
   }
 
+  preserveTransportOnStop(): boolean {
+    return getWslDetails(this.connection.path).isWsl
+  }
+
   async stop(pid?: number, signal: StopSignal = 'TERM'): Promise<void> {
     if (!pid) return
     const targetPath = this.connection.path
@@ -40,7 +44,7 @@ export class LocalClient extends BaseClient {
     if (process.platform === 'win32' && !wsl.isWsl) {
       // native Windows: php runs below a cmd.exe shell handle, so verify the
       // reported pid via CIM and force-kill its whole tree
-      const pattern = clientStopPattern(getLocalPharClient(this.connection))
+      const pattern = `--tweakphp-run=${this.executionToken}`
       const script = buildWindowsStopScript(pid, pattern)
       execFile(
         'powershell.exe',
@@ -69,8 +73,7 @@ export class LocalClient extends BaseClient {
       return
     }
     // identity check + kill run as one command inside the distro namespace
-    const pattern = clientStopPattern(getLocalPharClient(this.connection))
-    const script = buildPosixStopScript(pid, pattern, signal)
+    const script = buildPosixStopScript(pid, `--tweakphp-run=${this.executionToken}`, signal)
     execFile(
       'wsl',
       ['-d', distro, '-e', 'sh', '-c', script],
@@ -102,7 +105,7 @@ export class LocalClient extends BaseClient {
     const pharPath = getLocalPharClient(this.connection)
 
     if (isWindowsOrWsl(this.connection.path)) {
-      return executeStreamingWindows(this.connection, pharPath, code, loader, onEvent, onChild)
+      return executeStreamingWindows(this.connection, pharPath, code, loader, onEvent, onChild, this.executionToken)
     }
     return executeStreamingUnix(this.connection, pharPath, code, loader, onEvent, onChild)
   }

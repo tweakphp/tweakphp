@@ -3,7 +3,7 @@ import { base64Encode } from '../utils/base64-encode'
 import { SSH } from '../utils/ssh'
 import { RemoteClient } from './client.remote'
 import { buildPosixCommand, quotePosixShellArg } from '../utils/shell'
-import { buildPosixStopScript, clientStopPattern, StopSignal } from '../utils/stop-command'
+import { buildPosixStopScript, StopSignal } from '../utils/stop-command'
 import { getSettings } from '../settings'
 import { STOP_TIMEOUT_MS } from '../utils/timeouts'
 
@@ -65,6 +65,10 @@ export class SSHClient extends RemoteClient {
     return this.ssh.execStream(command, onData)
   }
 
+  preserveTransportOnStop(): boolean {
+    return true
+  }
+
   async stop(pid?: number, signal: StopSignal = 'TERM'): Promise<void> {
     if (!pid) {
       this.ssh.interrupt()
@@ -72,7 +76,7 @@ export class SSHClient extends RemoteClient {
     }
     try {
       // identity check + kill run as one command on the remote host
-      const script = buildPosixStopScript(pid, clientStopPattern(this.connection.client_path), signal)
+      const script = buildPosixStopScript(pid, `--tweakphp-run=${this.executionToken}`, signal)
       await this.ssh.exec(script, STOP_TIMEOUT_MS)
     } catch (error) {
       console.error('Failed to stop the remote PHP process', error)

@@ -203,6 +203,7 @@ describe('IPC Router (index.ts)', () => {
         'echo 1;',
         undefined,
         expect.any(Function),
+        expect.any(Function),
         expect.any(Function)
       )
     })
@@ -321,7 +322,13 @@ describe('IPC Router (index.ts)', () => {
 
       await ipcHandlers['client.execute'](mockEvent, payload)
 
-      expect(mockExecuteStreaming).toHaveBeenCalledWith('echo 1;', '', expect.any(Function), expect.any(Function))
+      expect(mockExecuteStreaming).toHaveBeenCalledWith(
+        'echo 1;',
+        '',
+        expect.any(Function),
+        expect.any(Function),
+        expect.any(Function)
+      )
       expect(mockEvent.reply).toHaveBeenCalledWith('client.execute.stream', {
         tabId: 7,
         event: { type: 'started' },
@@ -360,7 +367,7 @@ describe('IPC Router (index.ts)', () => {
 
       expect(mockEvent.reply).toHaveBeenCalledWith('client.execute.stream', {
         tabId: 8,
-        event: { type: 'output', index: 0, data: 'Execution stopped by user' },
+        event: { type: 'status', data: 'Execution stopped by user' },
       })
       expect(mockEvent.reply).toHaveBeenCalledWith('client.execute.reply', { tabId: 8, streamingDone: true })
     })
@@ -390,7 +397,7 @@ describe('IPC Router (index.ts)', () => {
       expect(mockEvent.reply).not.toHaveBeenCalledWith('client.execute.reply', expect.any(Error))
       expect(mockEvent.reply).toHaveBeenCalledWith('client.execute.stream', {
         tabId: 9,
-        event: { type: 'output', index: 0, data: 'Execution stopped by user' },
+        event: { type: 'status', data: 'Execution stopped by user' },
       })
       expect(mockEvent.reply).toHaveBeenCalledWith('client.execute.reply', { tabId: 9, streamingDone: true })
     })
@@ -423,7 +430,7 @@ describe('IPC Router (index.ts)', () => {
       expect(mockExecuteStreaming).not.toHaveBeenCalled()
       expect(mockEvent.reply).toHaveBeenCalledWith('client.execute.stream', {
         tabId: 11,
-        event: { type: 'output', index: 0, data: 'Execution stopped by user' },
+        event: { type: 'status', data: 'Execution stopped by user' },
       })
       expect(mockEvent.reply).toHaveBeenCalledWith('client.execute.reply', { tabId: 11, streamingDone: true })
     })

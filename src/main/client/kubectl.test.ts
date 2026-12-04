@@ -63,6 +63,7 @@ describe('KubectlClient', () => {
       client_path: '/root/.tweakphp/client-8.3.phar',
     } as any
     const client = new KubectlClient(conn)
+    vi.spyOn(client as any, 'provisionStreamingClient').mockResolvedValue(undefined)
     mockKubectlInstance = (client as any).kubectl
     mockKubectlInstance.execStream.mockImplementation(async (_command: string, _connection: any, onData: any) => {
       onData('TWEAKPHP_STR')
@@ -73,7 +74,7 @@ describe('KubectlClient', () => {
     await client.executeStreaming('echo 1;', undefined, event => events.push(event))
 
     expect(mockKubectlInstance.execStream).toHaveBeenCalledWith(
-      expect.stringMatching(/execute-stream [^ ]+ --query-log=false$/),
+      expect.stringMatching(/execute-stream [^ ]+ --query-log=false --tweakphp-run=[a-f0-9]{32}$/),
       conn,
       expect.any(Function),
       60_000,
@@ -91,7 +92,7 @@ describe('KubectlClient', () => {
 
     await client.stop(4321)
 
-    expect(mockKubectlInstance.kill).toHaveBeenCalledWith(4321, conn, 'TERM', 'client')
+    expect(mockKubectlInstance.kill).toHaveBeenCalledWith(4321, conn, 'TERM', `--tweakphp-run=${client.executionToken}`)
   })
 
   it('passes the phar basename and the signal to the pod kill', async () => {
@@ -108,7 +109,7 @@ describe('KubectlClient', () => {
 
     await client.stop(4321, 'KILL')
 
-    expect(mockKubectlInstance.kill).toHaveBeenCalledWith(4321, conn, 'KILL', 'client-8.2.phar')
+    expect(mockKubectlInstance.kill).toHaveBeenCalledWith(4321, conn, 'KILL', `--tweakphp-run=${client.executionToken}`)
   })
 
   it('does not attempt a remote kill when no pid is known', async () => {

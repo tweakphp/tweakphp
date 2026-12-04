@@ -63,6 +63,45 @@ describe('execution-events router', () => {
     initExecutionEvents()
   })
 
+  it('ignores late events and completion from a previous run', () => {
+    const tabsStore = useTabsStore()
+    seedTabs(tabsStore, [makeTab({ id: 5 })])
+    prepareExecution(5, true, 'new')
+    useExecuteStore().startExecution(5)
+    events.dispatchEvent(
+      new CustomEvent('client.execute.stream', {
+        detail: { tabId: 5, runId: 'old', event: { type: 'status', data: 'old' } },
+      })
+    )
+    replyEvent({ tabId: 5, runId: 'old', streamingDone: true })
+    expect(tabsStore.findTab(5)!.result).toEqual([])
+    expect(useExecuteStore().isExecuting(5)).toBe(true)
+    events.dispatchEvent(
+      new CustomEvent('client.execute.stream', {
+        detail: { tabId: 5, runId: 'new', event: { type: 'status', data: 'new' } },
+      })
+    )
+    replyEvent({ tabId: 5, runId: 'new', streamingDone: true })
+    expect(tabsStore.findTab(5)!.result[0].output).toBe('new')
+    expect(useExecuteStore().isExecuting(5)).toBe(false)
+  })
+
+  it.each([true, false])('adds a separate stop block with streaming display %s', streaming => {
+    const tabsStore = useTabsStore()
+    seedTabs(tabsStore, [makeTab({ id: 5 })])
+    start(5, streaming)
+    streamEvent(5, { type: 'started' })
+    streamEvent(5, { type: 'statement.started', index: 0, line: 3, code: 'echo 10;' })
+    streamEvent(5, { type: 'output', index: 0, data: '10' })
+    streamEvent(5, { type: 'status', data: 'Execution stopped by user' })
+    replyEvent({ tabId: 5, streamingDone: true })
+
+    expect(tabsStore.findTab(5)!.result).toMatchObject([
+      { line: 3, output: '10' },
+      { line: 0, code: '', output: 'Execution stopped by user' },
+    ])
+  })
+
   it('with streaming display OFF, stages stream events and flushes them on streamingDone', () => {
     const tabsStore = useTabsStore()
     const executeStore = useExecuteStore()

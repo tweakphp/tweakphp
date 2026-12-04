@@ -1,5 +1,7 @@
 import { app } from 'electron'
 import path from 'path'
+import { createHash, randomBytes } from 'crypto'
+import { readFileSync } from 'fs'
 import { ChildProcess } from 'child_process'
 import { BaseClient } from './client.base'
 import { base64Encode } from '../utils/base64-encode'
@@ -88,19 +90,59 @@ export abstract class RemoteClient extends BaseClient {
     return this.remoteExec(cmd)
   }
 
+  private async provisionStreamingClient(): Promise<void> {
+    const version = String(this.connection.php ?? '').match(/^\d+\.\d+/)?.[0]
+    if (!version) throw new Error('PHP version not found')
+    const localPath = app.isPackaged
+      ? path.join(process.resourcesPath, `public/client-${version}.phar`)
+      : path.join(__dirname, `../public/client-${version}.phar`)
+    const hash = createHash('sha256').update(readFileSync(localPath)).digest('hex')
+    let home = ''
+    try {
+      home = await this.getHomePath()
+    } catch {}
+    const candidates = this.getPharClientPathCandidates(home, version)
+    const errors: string[] = []
+    for (const candidate of candidates) {
+      const target = candidate.replace(/\.phar$/, `-${hash}.phar`)
+      const temporary = `${target}.${randomBytes(8).toString('hex')}.tmp`
+      const check = (file: string) =>
+        `php -r ${quotePosixShellArg('$f=$argv[1]; echo is_file($f) ? hash_file("sha256", $f) : "";')} ${quotePosixShellArg(file)}`
+      try {
+        if ((await this.remoteExec(check(target))).trim() !== hash) {
+          await this.remoteExec(buildPosixCommand('mkdir', ['-p', path.posix.dirname(target)]))
+          await this.remoteUploadFile(localPath, temporary)
+          if ((await this.remoteExec(check(temporary))).trim() !== hash) throw new Error('Client checksum mismatch')
+          await this.remoteExec(buildPosixCommand('mv', ['-f', temporary, target]))
+        }
+        this.connection.client_path = target
+        return
+      } catch (error) {
+        errors.push(`${target}: ${String(error)}`)
+        try {
+          await this.remoteExec(buildPosixCommand('rm', ['-f', temporary]))
+        } catch {}
+      }
+    }
+    throw new Error(`Unable to update the remote TweakPHP client: ${errors.join('; ')}`)
+  }
+
   async executeStreaming(
     code: string,
     loader?: string,
     onEvent?: (event: any) => void,
-    onChild?: (child: ChildProcess) => void
+    onChild?: (child: ChildProcess) => void,
+    isCancelled?: () => boolean
   ): Promise<void> {
     if (!this.connection.php || !this.connection.client_path) return
     if (typeof this.remoteExecStream !== 'function') {
       throw new Error('Streaming is not supported by this connection')
     }
 
+    await this.provisionStreamingClient()
+    if (isCancelled?.()) return
     const optionalArgs = [loader ? `--loader=${base64Encode(loader!)}` : '', queryLogArg()].filter(Boolean).join(' ')
-    const cmd = `${this.command()} execute-stream ${base64Encode(code)} ${optionalArgs}`
+    const cmd = `${this.command()} execute-stream ${base64Encode(code)} ${optionalArgs} --tweakphp-run=${this.executionToken}`
     const parser = createStreamOutputParser(onEvent)
     await this.remoteExecStream(
       cmd,
