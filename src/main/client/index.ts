@@ -21,6 +21,17 @@ const REMOTE_STOP_UNCONFIRMED_MESSAGE = 'Stop requested; remote process terminat
 const NOT_TERMINABLE_MESSAGE = 'Could not confirm that execution stopped'
 import { completePhpStatement } from './complete-php-statement'
 
+export const stopStatusMessage = async (client: Client, pid?: number): Promise<string> => {
+  if (!client.preserveTransportOnStop?.()) return STOPPED_MESSAGE
+  if (!pid || !client.checkProcess) return REMOTE_STOP_UNCONFIRMED_MESSAGE
+  try {
+    const status = await client.checkProcess(pid)
+    if (status === 'stopped') return STOPPED_MESSAGE
+    if (status === 'running') return 'Execution could not be stopped; the remote process is still running'
+  } catch {}
+  return REMOTE_STOP_UNCONFIRMED_MESSAGE
+}
+
 export const init = async () => {
   ipcMain.on('client.connect', connect)
   ipcMain.on('client.execute', execute)
@@ -65,11 +76,13 @@ const stop = async (event: Electron.IpcMainEvent, payload: any) => {
   if (current && current.runId !== payload.runId) return
   const run = payload.runId === undefined ? {} : { runId: payload.runId }
   const stopped = await stopExecution(payload.tabId, {
-    onNotTerminable: () => {
+    onNotTerminable: async () => {
+      await current?.stopAttempt?.catch(() => {})
+      const message = current ? await stopStatusMessage(current.client, current.pid) : NOT_TERMINABLE_MESSAGE
       event.reply('client.execute.stream', {
         tabId: payload.tabId,
         ...run,
-        event: { type: 'status', data: NOT_TERMINABLE_MESSAGE },
+        event: { type: 'status', data: message },
       })
       event.reply('client.execute.reply', { tabId: payload.tabId, ...run, streamingDone: true })
     },
@@ -90,13 +103,19 @@ const execute = async (event: Electron.IpcMainEvent, payload: any) => {
     registerExecution(tabId, client, payload.runId)
   }
 
-  const stoppedReply = () => {
+  const stoppedReply = async () => {
+    const execution = getExecution(tabId)
+    if (execution?.client === client) await execution.stopAttempt?.catch(() => {})
+    const message = await stopStatusMessage(
+      client,
+      getExecution(tabId)?.client === client ? getExecution(tabId)?.pid : undefined
+    )
     event.reply('client.execute.stream', {
       tabId,
       ...run,
       event: {
         type: 'status',
-        data: client.preserveTransportOnStop?.() ? REMOTE_STOP_UNCONFIRMED_MESSAGE : STOPPED_MESSAGE,
+        data: message,
       },
     })
     event.reply('client.execute.reply', { tabId, ...run, streamingDone: true })
@@ -108,7 +127,7 @@ const execute = async (event: Electron.IpcMainEvent, payload: any) => {
     if (hasTabId && getExecution(tabId)?.client !== client) return
 
     if (hasTabId && getExecution(tabId)?.client === client && isExecutionStopped(tabId)) {
-      stoppedReply()
+      await stoppedReply()
       return
     }
 
@@ -150,7 +169,7 @@ const execute = async (event: Electron.IpcMainEvent, payload: any) => {
       )
 
       if (hasTabId && getExecution(tabId)?.client === client && isExecutionStopped(tabId)) {
-        stoppedReply()
+        await stoppedReply()
         return
       }
 
@@ -180,7 +199,7 @@ const execute = async (event: Electron.IpcMainEvent, payload: any) => {
     event.reply('client.execute.reply', { tabId, ...run, output: output ?? result })
   } catch (error: any) {
     if (hasTabId && getExecution(tabId)?.client === client && isExecutionStopped(tabId)) {
-      stoppedReply()
+      await stoppedReply()
       return
     }
     event.reply('client.execute.reply', { tabId, ...run, error })

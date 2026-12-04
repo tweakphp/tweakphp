@@ -4,7 +4,7 @@ import { base64Encode } from '../utils/base64-encode'
 import { Kubectl } from '../utils/kubectl'
 import { RemoteClient } from './client.remote'
 import { buildPosixCommand } from '../utils/shell'
-import { StopSignal } from '../utils/stop-command'
+import { parseProcessStatus, processStatusPhp, StopSignal } from '../utils/stop-command'
 import { getSettings } from '../settings'
 
 const queryLogArg = () => {
@@ -35,6 +35,11 @@ export default class KubectlClient extends RemoteClient {
 
   preserveTransportOnStop(): boolean {
     return true
+  }
+
+  async checkProcess(pid: number) {
+    const command = buildPosixCommand('php', ['-r', processStatusPhp(pid, this.executionToken)])
+    return parseProcessStatus(await this.kubectl.exec(command, this.connection, 5000))
   }
 
   async stop(pid?: number, signal: StopSignal = 'TERM'): Promise<void> {

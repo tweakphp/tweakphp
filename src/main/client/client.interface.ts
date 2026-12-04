@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'child_process'
-import type { StopSignal } from '../utils/stop-command'
+import type { ProcessStatus, StopSignal } from '../utils/stop-command'
 
 export interface Client {
   executionToken?: string
@@ -16,6 +16,7 @@ export interface Client {
   ) => Promise<void>
   stop?: (pid?: number, signal?: StopSignal) => Promise<void>
   preserveTransportOnStop?: () => boolean
+  checkProcess?: (pid: number) => Promise<ProcessStatus>
   /** Gate 1 for transports without a local child handle (ssh streams): false once the stream is gone */
   isRunning?: () => boolean
   info: (loader?: string) => Promise<string>

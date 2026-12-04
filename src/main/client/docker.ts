@@ -9,7 +9,7 @@ import { readFileSync } from 'fs'
 import { base64Encode } from '../utils/base64-encode'
 import { createStreamOutputParser } from './stream-output'
 import { buildPosixCommand } from '../utils/shell'
-import { buildPosixStopScript, StopSignal } from '../utils/stop-command'
+import { buildPosixStopScript, parseProcessStatus, processStatusPhp, StopSignal } from '../utils/stop-command'
 import { getSettings } from '../settings'
 import { STOP_TIMEOUT_MS } from '../utils/timeouts'
 
@@ -214,6 +214,17 @@ export default class DockerClient extends BaseClient {
 
   preserveTransportOnStop(): boolean {
     return true
+  }
+
+  async checkProcess(pid: number) {
+    const container = cleanParam(this.connection.container_name)
+    if (!container) return 'unknown' as const
+    const php = cleanParam(this.connection.php_path) || cleanParam(this.connection.php) || 'php'
+    const args = this.getContainerExecArgs(container, php, '-r', processStatusPhp(pid, this.executionToken))
+    const result = this.ssh
+      ? await this.ssh.exec(buildPosixCommand(await this.getDockerPath(), args), STOP_TIMEOUT_MS)
+      : await this.runLocalDocker(args, STOP_TIMEOUT_MS)
+    return parseProcessStatus(result)
   }
 
   async stop(pid?: number, signal: StopSignal = 'TERM'): Promise<void> {

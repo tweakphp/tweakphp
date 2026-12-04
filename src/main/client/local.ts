@@ -4,7 +4,13 @@ import { app } from 'electron'
 import { ChildProcess, execFile } from 'child_process'
 import { ConnectionConfig } from '../../types/local.type'
 import { STOP_TIMEOUT_MS } from '../utils/timeouts'
-import { buildPosixStopScript, buildWindowsStopScript, StopSignal } from '../utils/stop-command'
+import {
+  buildPosixStopScript,
+  buildWindowsStopScript,
+  parseProcessStatus,
+  processStatusPhp,
+  StopSignal,
+} from '../utils/stop-command'
 import { BaseClient } from './client.base'
 import {
   executeWindows,
@@ -34,6 +40,22 @@ export class LocalClient extends BaseClient {
 
   preserveTransportOnStop(): boolean {
     return getWslDetails(this.connection.path).isWsl
+  }
+
+  async checkProcess(pid: number) {
+    const wsl = getWslDetails(this.connection.path)
+    if (!wsl.isWsl || !wsl.distro) return 'unknown' as const
+    const distro = resolveWslDistro(wsl.distro)
+    if (!distro) return 'unknown' as const
+    const php = getWslPhpExecutable(this.connection.php, distro)
+    return await new Promise<ReturnType<typeof parseProcessStatus>>(resolve => {
+      execFile(
+        'wsl',
+        ['-d', distro, '-e', php, '-r', processStatusPhp(pid, this.executionToken)],
+        { encoding: 'utf8', shell: false, timeout: STOP_TIMEOUT_MS },
+        (error, stdout) => resolve(error ? 'unknown' : parseProcessStatus(stdout))
+      )
+    })
   }
 
   async stop(pid?: number, signal: StopSignal = 'TERM'): Promise<void> {

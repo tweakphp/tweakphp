@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { init } from './index'
+import { init, stopStatusMessage } from './index'
 
 // Prefix variable names with "mock" to allow referencing inside hoisted vi.mock factories
 const mockConnect = vi.fn()
@@ -122,6 +122,27 @@ vi.mock('electron', () => {
       show = mockShow
     },
   }
+})
+
+describe('remote stop verification', () => {
+  it.each([
+    ['stopped', 'Execution stopped by user'],
+    ['running', 'Execution could not be stopped; the remote process is still running'],
+    ['unknown', 'Stop requested; remote process termination could not be confirmed'],
+  ] as const)('reports %s', async (state, expected) => {
+    const client = { preserveTransportOnStop: () => true, checkProcess: vi.fn().mockResolvedValue(state) }
+    await expect(stopStatusMessage(client as any, 42)).resolves.toBe(expected)
+  })
+
+  it('reports an uncertain outcome when verification fails or the pid is missing', async () => {
+    const client = {
+      preserveTransportOnStop: () => true,
+      checkProcess: vi.fn().mockRejectedValue(new Error('offline')),
+    }
+    const expected = 'Stop requested; remote process termination could not be confirmed'
+    await expect(stopStatusMessage(client as any, 42)).resolves.toBe(expected)
+    await expect(stopStatusMessage(client as any)).resolves.toBe(expected)
+  })
 })
 
 describe('IPC Router (index.ts)', () => {

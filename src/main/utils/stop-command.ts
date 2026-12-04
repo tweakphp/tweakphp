@@ -45,3 +45,23 @@ export const buildWindowsStopScript = (pid: number, clientPattern: string): stri
     `if ($p -and $p.CommandLine -match '${regex}') { taskkill /PID ${pid} /T /F } else { exit 1 }`
   )
 }
+
+export type ProcessStatus = 'stopped' | 'running' | 'unknown'
+
+export const processStatusPhp = (pid: number, token: string): string => {
+  if (!Number.isSafeInteger(pid) || pid <= 0 || !/^[a-f0-9]{32}$/.test(token))
+    throw new Error('Invalid process identity')
+  return (
+    `$pid=${pid}; $token='--tweakphp-run=${token}'; ` +
+    `if (!function_exists('posix_kill') || !function_exists('posix_get_last_error')) { echo 'unknown'; exit; } ` +
+    `if (!posix_kill($pid, 0)) { echo posix_get_last_error() === 3 ? 'stopped' : 'unknown'; exit; } ` +
+    `$args=@file_get_contents('/proc/'.$pid.'/cmdline'); ` +
+    `if (!is_string($args) || $args === '') { echo 'unknown'; exit; } ` +
+    `$parts=explode("\\0", $args); echo in_array($token, $parts, true) ? 'running' : 'stopped';`
+  )
+}
+
+export const parseProcessStatus = (output: string): ProcessStatus => {
+  const value = output.trim()
+  return value === 'stopped' || value === 'running' ? value : 'unknown'
+}

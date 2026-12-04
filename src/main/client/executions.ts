@@ -8,11 +8,12 @@ interface RunningExecution {
   pid?: number
   child?: ChildProcess
   stopped: boolean
+  stopAttempt?: Promise<void>
 }
 
 export interface StopCallbacks {
   /** called when the process survived even the SIGKILL: it is unkillable (D-state) */
-  onNotTerminable?: () => void
+  onNotTerminable?: () => void | Promise<void>
 }
 
 const running = new Map<number, RunningExecution>()
@@ -47,7 +48,7 @@ export const setExecutionPid = (tabId: number, pid: number, client?: Client): vo
   execution.pid = pid
   if (execution.stopped) {
     // stop was requested before the pid was reported: kill with it now
-    void Promise.resolve(execution.client.stop?.(pid, 'TERM')).catch((error: unknown) => {
+    execution.stopAttempt = Promise.resolve(execution.client.stop?.(pid, 'TERM')).catch((error: unknown) => {
       console.error('Failed to stop remote execution', error)
     })
   }
@@ -84,7 +85,8 @@ export const stopExecution = async (tabId: number, callbacks: StopCallbacks = {}
   const preserveTransport = execution.client.preserveTransportOnStop?.() ?? false
   if (remoteHandleAlive(execution) && (!preserveTransport || execution.pid)) {
     try {
-      await execution.client.stop?.(execution.pid, 'TERM')
+      execution.stopAttempt = Promise.resolve(execution.client.stop?.(execution.pid, 'TERM'))
+      await execution.stopAttempt
     } catch (error) {
       console.error('Failed to stop remote execution', error)
     }
@@ -112,11 +114,10 @@ const scheduleEscalation = (tabId: number, execution: RunningExecution, callback
       if (running.get(tabId) !== execution) return
       if (!remoteHandleAlive(execution)) return
 
-      // survived SIGKILL: unkillable (D-state) — report and drop the transport
-      // so the UI unblocks instead of hanging until the execution timeout
-      void Promise.resolve(execution.client.stop?.()).catch(() => {})
-      killChild(execution.child)
-      callbacks.onNotTerminable?.()
+      void Promise.resolve(callbacks.onNotTerminable?.()).finally(() => {
+        void Promise.resolve(execution.client.stop?.()).catch(() => {})
+        killChild(execution.child)
+      })
     }, STOP_ESCALATION_MS)
     ;(finalTimer as any).unref?.()
   }, STOP_ESCALATION_MS)

@@ -3,7 +3,7 @@ import { base64Encode } from '../utils/base64-encode'
 import { SSH } from '../utils/ssh'
 import { RemoteClient } from './client.remote'
 import { buildPosixCommand, quotePosixShellArg } from '../utils/shell'
-import { buildPosixStopScript, StopSignal } from '../utils/stop-command'
+import { buildPosixStopScript, parseProcessStatus, processStatusPhp, StopSignal } from '../utils/stop-command'
 import { getSettings } from '../settings'
 import { STOP_TIMEOUT_MS } from '../utils/timeouts'
 
@@ -67,6 +67,11 @@ export class SSHClient extends RemoteClient {
 
   preserveTransportOnStop(): boolean {
     return true
+  }
+
+  async checkProcess(pid: number) {
+    const command = buildPosixCommand('php', ['-r', processStatusPhp(pid, this.executionToken)])
+    return parseProcessStatus(await this.ssh.exec(command, STOP_TIMEOUT_MS))
   }
 
   async stop(pid?: number, signal: StopSignal = 'TERM'): Promise<void> {

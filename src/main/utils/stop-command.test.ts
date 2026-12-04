@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { buildPosixStopScript, buildWindowsStopScript, clientStopPattern } from './stop-command'
+import {
+  buildPosixStopScript,
+  buildWindowsStopScript,
+  clientStopPattern,
+  processStatusPhp,
+  parseProcessStatus,
+} from './stop-command'
 
 describe('clientStopPattern', () => {
   it('uses the phar basename of the connection', () => {
@@ -50,5 +56,17 @@ describe('buildWindowsStopScript', () => {
     expect(script).toContain("-match 'client-8\\.3\\.phar'")
     expect(script).toContain('taskkill /PID 4321 /T /F')
     expect(script).toContain('else { exit 1 }')
+  })
+})
+
+describe('remote process verification', () => {
+  it('rejects invalid process identities', () => {
+    expect(() => processStatusPhp(0, 'a'.repeat(32))).toThrow()
+    expect(() => processStatusPhp(12, "invalid'; exit;")).toThrow()
+  })
+  it('accepts only explicit process statuses', () => {
+    expect(parseProcessStatus('stopped\n')).toBe('stopped')
+    expect(parseProcessStatus('running')).toBe('running')
+    expect(parseProcessStatus('permission denied')).toBe('unknown')
   })
 })
