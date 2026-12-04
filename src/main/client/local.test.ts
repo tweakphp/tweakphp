@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   LocalClient,
   getWslDetails,
@@ -40,12 +40,21 @@ vi.mock('../settings', () => ({
 }))
 
 describe('LocalClient WSL Support', () => {
+  const platformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')!
+  const setPlatform = (platform: NodeJS.Platform) => {
+    Object.defineProperty(process, 'platform', { ...platformDescriptor, value: platform })
+  }
+
   beforeEach(() => {
     vi.clearAllMocks()
     mockSettings.queryLog = false
     mockSettings.outputMode = 'output'
     vi.mocked(execFileSync).mockReturnValue('8.1\n' as any)
     vi.mocked(execSync).mockReturnValue('8.1\n')
+  })
+
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', platformDescriptor)
   })
 
   describe('getWslDetails', () => {
@@ -144,6 +153,7 @@ describe('LocalClient WSL Support', () => {
 
   describe('getPHPVersion', () => {
     it('returns the PHP version for non-WSL PHP', () => {
+      setPlatform('win32')
       vi.mocked(execFileSync).mockReturnValue('PHP 8.2.0 (cli) (built: ...)\n' as any)
       const version = getPHPVersion({ type: 'local', php: 'C:\\php\\php.exe', path: 'C:\\project' })
       expect(version).toBe('8.2')
@@ -158,6 +168,7 @@ describe('LocalClient WSL Support', () => {
     })
 
     it('returns the PHP version when a Windows project uses a WSL PHP path', () => {
+      setPlatform('win32')
       vi.mocked(execFileSync).mockReturnValue('PHP 8.5.1 (cli) (built: ...)\n' as any)
       const version = getPHPVersion({
         type: 'local',
@@ -206,6 +217,7 @@ describe('LocalClient WSL Support', () => {
 
   describe('LocalClient Class', () => {
     it('executes a standard Windows path command', async () => {
+      setPlatform('win32')
       const client = new LocalClient({
         type: 'local',
         path: 'C:\\Users\\David\\project',
@@ -229,7 +241,8 @@ describe('LocalClient WSL Support', () => {
       )
     })
 
-    it('executes a standard Linux/macOS path command', async () => {
+    it.each(['linux', 'darwin'] as const)('executes a standard %s path command', async platform => {
+      setPlatform(platform)
       const client = new LocalClient({
         type: 'local',
         path: '/home/david/project',
@@ -287,6 +300,7 @@ describe('LocalClient WSL Support', () => {
     })
 
     it('executes a Windows project using wsl wrapper when PHP path is inside WSL', async () => {
+      setPlatform('win32')
       const client = new LocalClient({
         type: 'local',
         path: 'C:\\Users\\David\\project',
@@ -355,6 +369,7 @@ describe('LocalClient WSL Support', () => {
     })
 
     it('executes a command with loader option', async () => {
+      setPlatform('win32')
       const client = new LocalClient({
         type: 'local',
         path: 'C:\\Users\\David\\project',
@@ -379,6 +394,7 @@ describe('LocalClient WSL Support', () => {
     })
 
     it('retrieves project info on standard Windows path', async () => {
+      setPlatform('win32')
       const client = new LocalClient({
         type: 'local',
         path: 'C:\\Users\\David\\project',
@@ -403,7 +419,8 @@ describe('LocalClient WSL Support', () => {
       )
     })
 
-    it('retrieves project info on standard Linux/macOS path', async () => {
+    it.each(['linux', 'darwin'] as const)('retrieves project info on standard %s path', async platform => {
+      setPlatform(platform)
       const client = new LocalClient({
         type: 'local',
         path: '/home/david/project',
@@ -454,6 +471,7 @@ describe('LocalClient WSL Support', () => {
     })
 
     it('retrieves project info with loader option', async () => {
+      setPlatform('win32')
       const client = new LocalClient({
         type: 'local',
         path: 'C:\\Users\\David\\project',
@@ -479,6 +497,7 @@ describe('LocalClient WSL Support', () => {
     })
 
     it('rejects the Promise when info shell execution fails', async () => {
+      setPlatform('win32')
       const client = new LocalClient({
         type: 'local',
         path: 'C:\\Users\\David\\project',
