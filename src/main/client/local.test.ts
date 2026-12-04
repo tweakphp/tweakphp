@@ -164,7 +164,11 @@ describe('LocalClient WSL Support', () => {
       vi.mocked(execFileSync).mockReturnValue('PHP 8.3.0 (cli) (built: ...)\n' as any)
       const version = getPHPVersion({ type: 'local', php: 'php', path: '\\\\wsl.localhost\\Ubuntu\\project' })
       expect(version).toBe('8.3')
-      expect(execFileSync).toHaveBeenCalledWith('wsl', ['-d', 'Ubuntu', 'php', '-v'], expect.any(Object))
+      expect(execFileSync).toHaveBeenCalledWith(
+        'wsl',
+        ['-d', 'Ubuntu', 'sh', '-c', expect.stringContaining('command -v php'), 'tweakphp', '-v'],
+        expect.any(Object)
+      )
     })
 
     it('returns the PHP version when a Windows project uses a WSL PHP path', () => {
@@ -287,7 +291,10 @@ describe('LocalClient WSL Support', () => {
         [
           '-d',
           'Ubuntu',
-          'php',
+          'sh',
+          '-c',
+          expect.stringContaining('command -v php'),
+          'tweakphp',
           expect.any(String),
           '/home/david/project',
           'execute',
@@ -464,7 +471,17 @@ describe('LocalClient WSL Support', () => {
       expect(info).toBe('Laravel Framework 10.0.0')
       expect(execFile).toHaveBeenCalledWith(
         'wsl',
-        ['-d', 'Ubuntu', 'php', expect.any(String), '/home/david/project', 'info'],
+        [
+          '-d',
+          'Ubuntu',
+          'sh',
+          '-c',
+          expect.stringContaining('command -v php'),
+          'tweakphp',
+          expect.any(String),
+          '/home/david/project',
+          'info',
+        ],
         expect.any(Object),
         expect.any(Function)
       )

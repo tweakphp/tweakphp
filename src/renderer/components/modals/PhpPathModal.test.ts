@@ -36,6 +36,7 @@ const requestPhpPath = (tabId?: number) =>
 describe('PhpPathModal', () => {
   let ipcListeners: Record<string, Array<(...args: any[]) => void>>
   let sendMock: ReturnType<typeof vi.fn>
+  let resolveDetect: (paths: string[]) => void
 
   beforeEach(() => {
     vi.resetAllMocks()
@@ -59,6 +60,12 @@ describe('PhpPathModal', () => {
         ipcListeners[channel] = (ipcListeners[channel] ?? []).filter(fn => fn !== cb)
       }),
       send: sendMock,
+      invoke: vi.fn(
+        () =>
+          new Promise(resolve => {
+            resolveDetect = resolve
+          })
+      ),
     }
   })
 
@@ -80,10 +87,8 @@ describe('PhpPathModal', () => {
     detectButton.click()
     await flushPromises()
 
-    expect(sendMock).toHaveBeenCalledWith('settings.detect-php')
-    ;(ipcListeners['settings.detect-php.reply'] ?? [])
-      .slice()
-      .forEach(cb => cb(['C:\\php\\php.exe', 'C:\\xampp\\php\\php.exe']))
+    expect(window.ipcRenderer.invoke).toHaveBeenCalledWith('settings.detect-php')
+    resolveDetect(['C:\\php\\php.exe', 'C:\\xampp\\php\\php.exe'])
     await flushPromises()
 
     const input = document.querySelector<HTMLInputElement>('input[aria-label="PHP executable path"]')!
@@ -119,7 +124,7 @@ describe('PhpPathModal', () => {
       button.textContent?.includes('Detect PHP')
     )!
     detectButton.click()
-    ;(ipcListeners['settings.detect-php.reply'] ?? []).slice().forEach(cb => cb([]))
+    resolveDetect([])
     await flushPromises()
 
     expect(document.body.textContent).toContain('No PHP binaries found in common locations')
@@ -131,6 +136,32 @@ describe('PhpPathModal', () => {
     expect(document.querySelector('[role="alert"]')?.textContent).toContain('Please enter a PHP executable path')
     expect(updateMock).not.toHaveBeenCalled()
 
+    wrapper.unmount()
+  })
+
+  it('ignores a scan that finishes after the modal is closed and reopened', async () => {
+    const wrapper = mount(PhpPathModal, { attachTo: document.body })
+    requestPhpPath()
+    await flushPromises()
+    const clickButton = (label: string) => {
+      Array.from(document.querySelectorAll('button'))
+        .find(button => button.textContent?.includes(label))!
+        .click()
+    }
+    clickButton('Detect PHP')
+    const resolveOldScan = resolveDetect
+    clickButton('Cancel')
+    await flushPromises()
+    requestPhpPath()
+    await flushPromises()
+    clickButton('Detect PHP')
+    const resolveNewScan = resolveDetect
+    resolveOldScan(['/old/php'])
+    await flushPromises()
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="PHP executable path"]')!.value).toBe('')
+    resolveNewScan(['/new/php'])
+    await flushPromises()
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="PHP executable path"]')!.value).toBe('/new/php')
     wrapper.unmount()
   })
 })

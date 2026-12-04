@@ -23,13 +23,10 @@
 
   const trimmedPhpPath = computed(() => phpPath.value.trim())
 
-  let pendingDetectReply: ((paths: string[]) => void) | null = null
+  let detectRequest = 0
 
   const clearDetectListener = () => {
-    if (pendingDetectReply) {
-      window.ipcRenderer.removeListener('settings.detect-php.reply', pendingDetectReply)
-      pendingDetectReply = null
-    }
+    detectRequest++
   }
 
   const phpLocatedListener = (locatedPath: string) => {
@@ -58,7 +55,7 @@
     modal.value?.openModal()
   }
 
-  const detectPhp = () => {
+  const detectPhp = async () => {
     if (detecting.value) {
       return
     }
@@ -68,18 +65,22 @@
     hasScanned.value = false
     validationError.value = ''
 
-    pendingDetectReply = (paths: string[]) => {
-      pendingDetectReply = null
+    const request = detectRequest
+    try {
+      const paths = await window.ipcRenderer.invoke('settings.detect-php')
+      if (request !== detectRequest) return
       detecting.value = false
       hasScanned.value = true
       detectedPaths.value = Array.isArray(paths) ? paths : []
       if (detectedPaths.value.length > 0 && !phpPath.value.trim()) {
         phpPath.value = detectedPaths.value[0]
       }
+    } catch {
+      if (request !== detectRequest) return
+      detecting.value = false
+      hasScanned.value = true
+      detectedPaths.value = []
     }
-
-    window.ipcRenderer.once('settings.detect-php.reply', pendingDetectReply)
-    window.ipcRenderer.send('settings.detect-php')
   }
 
   const selectDetectedPhp = (path: string) => {

@@ -27,13 +27,10 @@
 
   const isPhpPathMissing = computed(() => !(settingsStore.settings.php ?? '').trim())
 
-  let pendingDetectReply: ((paths: string[]) => void) | null = null
+  let detectRequest = 0
 
   const clearDetectListener = () => {
-    if (pendingDetectReply) {
-      window.ipcRenderer.removeListener('settings.detect-php.reply', pendingDetectReply)
-      pendingDetectReply = null
-    }
+    detectRequest++
   }
 
   const focusPhpInput = async () => {
@@ -70,19 +67,24 @@
     }, 2000)
   }
 
-  const detectPhp = () => {
+  const detectPhp = async () => {
     if (detecting.value) return
     clearDetectListener()
     detecting.value = true
     hasScanned.value = false
-    pendingDetectReply = (paths: string[]) => {
-      pendingDetectReply = null
+    const request = detectRequest
+    try {
+      const paths = await window.ipcRenderer.invoke('settings.detect-php')
+      if (request !== detectRequest) return
       detecting.value = false
       hasScanned.value = true
-      detectedPaths.value = paths || []
+      detectedPaths.value = Array.isArray(paths) ? paths : []
+    } catch {
+      if (request !== detectRequest) return
+      detecting.value = false
+      hasScanned.value = true
+      detectedPaths.value = []
     }
-    window.ipcRenderer.once('settings.detect-php.reply', pendingDetectReply)
-    window.ipcRenderer.send('settings.detect-php')
   }
 
   const selectDetectedPhp = (p: string) => {

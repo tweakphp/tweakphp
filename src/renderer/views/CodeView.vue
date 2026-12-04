@@ -210,6 +210,7 @@
       return
     }
 
+    events.addEventListener('client.info.reply', infoReplyListener)
     getInfo()
     await nextTick()
     isMountedReady = true
@@ -220,7 +221,6 @@
     events.addEventListener('execute', executeHandler)
     events.addEventListener('client.execute.reply', executeReplyListener)
     events.addEventListener('client.execute.stream', executeStreamListener)
-    events.addEventListener('client.info.reply', infoReplyListener)
     events.addEventListener('client.action.reply', vaporResponseEnvironmentTab)
     if (tabsContainer.value) {
       tabsContainer.value.scrollLeft = tabsStore.scrollPosition

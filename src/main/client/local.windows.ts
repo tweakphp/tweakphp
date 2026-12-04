@@ -2,7 +2,7 @@ import { execFile, execFileSync, execSync, spawn } from 'child_process'
 import { ConnectionConfig } from '../../types/local.type'
 import * as settings from '../settings'
 import { base64Encode } from '../utils/base64-encode'
-import { resolveWslPhpBinary } from '../utils/wsl-php'
+import { wslPhpCommand } from '../utils/wsl-php'
 
 const queryLogArg = () => {
   const { queryLog, outputMode } = settings.getSettings()
@@ -75,6 +75,7 @@ export const resolveWslDistro = (requestedDistro?: string | null): string | null
 
 export const getWslDetails = (projectPath: string) => {
   if (!projectPath) return { isWsl: false, distro: null }
+  if (/^[a-z]:[/\\]/i.test(projectPath)) return { isWsl: false, distro: null }
 
   const normalizedPath = projectPath.replace(/\//g, '\\')
   const wslRegex = /^\\\\(wsl\.localhost|wsl\$)\\([^\\]+)/i
@@ -181,12 +182,7 @@ export const getWslPhpExecutable = (phpPath: string | undefined, projectDistro?:
   return phpPath
 }
 
-const resolveEffectiveWslPhp = (phpPath: string | undefined, distro: string): string => {
-  const configured = getWslPhpExecutable(phpPath, distro)
-  return configured === 'php' ? resolveWslPhpBinary(distro) : configured
-}
-
-const resolveWslContext = (projectPath?: string, phpPath?: string): { distro: string; phpExe: string } | null => {
+const resolveWslContext = (projectPath?: string, phpPath?: string): { distro: string; phpCommand: string[] } | null => {
   const projectWsl = getWslDetails(projectPath ?? '')
   const phpWsl = getWslDetails(phpPath ?? '')
   if (!projectWsl.isWsl && !phpWsl.isWsl) {
@@ -194,14 +190,14 @@ const resolveWslContext = (projectPath?: string, phpPath?: string): { distro: st
   }
 
   const requestedDistro = projectWsl.isWsl ? projectWsl.distro : phpWsl.distro
-  const distro = resolveWslDistro(requestedDistro)
+  const distro = requestedDistro?.trim()
   if (!distro) {
     return null
   }
 
   return {
     distro,
-    phpExe: resolveEffectiveWslPhp(phpPath, distro),
+    phpCommand: wslPhpCommand(getWslPhpExecutable(phpPath, distro)),
   }
 }
 
@@ -223,7 +219,7 @@ export const executeWindows = (
       const args = [
         '-d',
         wslContext.distro,
-        wslContext.phpExe,
+        ...wslContext.phpCommand,
         pharPathWsl,
         projectPathWsl,
         'execute',
@@ -276,7 +272,7 @@ export const executeStreamingWindows = (
       args = [
         '-d',
         wslContext.distro,
-        wslContext.phpExe,
+        ...wslContext.phpCommand,
         pharPathWsl,
         projectPathWsl,
         'execute-stream',
@@ -366,7 +362,7 @@ export const infoWindows = (connection: ConnectionConfig, pharPath: string, load
       const pharPathWsl = translateWindowsToWslPath(pharPath, wslContext.distro)
       const projectPathWsl = translateWindowsToWslPath(connection.path, wslContext.distro)
 
-      const args = ['-d', wslContext.distro, wslContext.phpExe, pharPathWsl, projectPathWsl, 'info']
+      const args = ['-d', wslContext.distro, ...wslContext.phpCommand, pharPathWsl, projectPathWsl, 'info']
       if (loader) {
         args.push(`--loader=${base64Encode(loader)}`)
       }
@@ -415,7 +411,7 @@ export const getPHPVersionWindows = (connection?: ConnectionConfig | string): st
     let output: string
 
     if (wslContext) {
-      output = execFileSync('wsl', ['-d', wslContext.distro, wslContext.phpExe, '-v'], {
+      output = execFileSync('wsl', ['-d', wslContext.distro, ...wslContext.phpCommand, '-v'], {
         encoding: 'utf8',
         shell: false,
       })

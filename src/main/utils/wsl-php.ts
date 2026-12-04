@@ -1,4 +1,4 @@
-import { execSync } from 'child_process'
+import { exec } from 'child_process'
 
 const COMMON_WSL_PHP_LOCATIONS = [
   '~/.local/share/lerd/bin/php',
@@ -11,7 +11,6 @@ const COMMON_WSL_PHP_LOCATIONS = [
 ]
 
 const WSL_PROBE_TIMEOUT_MS = 1500
-const resolvedWslPhpCache = new Map<string, string>()
 
 const parseWslPaths = (raw: unknown): string[] => {
   if (typeof raw !== 'string' || !raw.trim()) {
@@ -24,17 +23,18 @@ const parseWslPaths = (raw: unknown): string[] => {
     .filter(line => line.startsWith('/') && !line.includes('not found'))
 }
 
-const runWslProbe = (command: string): string[] => {
-  try {
-    const out = execSync(command, {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: WSL_PROBE_TIMEOUT_MS,
-    })
-    return parseWslPaths(out)
-  } catch {
-    return []
-  }
+const runWslProbe = (command: string): Promise<string[]> => {
+  return new Promise(resolve => {
+    exec(
+      command,
+      {
+        encoding: 'utf8',
+        timeout: WSL_PROBE_TIMEOUT_MS,
+        windowsHide: true,
+      },
+      (error, out) => resolve(error ? [] : parseWslPaths(out))
+    )
+  })
 }
 
 /**
@@ -42,22 +42,22 @@ const runWslProbe = (command: string): string[] => {
  * and falling back to common user-space managers (Lerd, Herd Lite, mise, asdf,
  * Linuxbrew) and interactive login shells.
  */
-export const detectWslPhpPathsInDistro = (distro: string): string[] => {
+export const detectWslPhpPathsInDistro = async (distro: string): Promise<string[]> => {
   const paths = new Set<string>()
 
-  for (const p of runWslProbe(`wsl -d ${distro} which php`)) {
+  for (const p of await runWslProbe(`wsl -d ${distro} which php`)) {
     paths.add(p)
   }
 
   const locations = COMMON_WSL_PHP_LOCATIONS.join(' ')
-  for (const p of runWslProbe(
+  for (const p of await runWslProbe(
     `wsl -d ${distro} --exec sh -c "for p in ${locations}; do test -x \\"$p\\" && echo \\"$p\\"; done; true"`
   )) {
     paths.add(p)
   }
 
   if (paths.size === 0) {
-    for (const p of runWslProbe(
+    for (const p of await runWslProbe(
       `wsl -d ${distro} --exec sh -c "\${SHELL:-sh} -ic 'command -v php' 2>/dev/null; true"`
     )) {
       paths.add(p)
@@ -67,25 +67,12 @@ export const detectWslPhpPathsInDistro = (distro: string): string[] => {
   return Array.from(paths)
 }
 
-/**
- * Resolves the Linux PHP executable inside a WSL distro when no WSL-specific
- * PHP path was configured, caching the discovered path for the session.
- */
-export const resolveWslPhpBinary = (distro: string): string => {
-  const cached = resolvedWslPhpCache.get(distro)
-  if (cached) {
-    return cached
-  }
-
-  const detected = detectWslPhpPathsInDistro(distro)
-  if (detected.length > 0) {
-    resolvedWslPhpCache.set(distro, detected[0])
-    return detected[0]
-  }
-
-  return 'php'
-}
-
-export const clearWslPhpCache = (): void => {
-  resolvedWslPhpCache.clear()
-}
+export const wslPhpCommand = (php: string): string[] =>
+  php !== 'php'
+    ? [php]
+    : [
+        'sh',
+        '-c',
+        `p=$(command -v php); if [ -z "$p" ]; then for f in ${COMMON_WSL_PHP_LOCATIONS.join(' ')}; do if [ -x "$f" ]; then p=$f; break; fi; done; fi; if [ -z "$p" ]; then p=$(\${SHELL:-sh} -ic 'command -v php' 2>/dev/null); fi; exec "\${p:-php}" "$@"`,
+        'tweakphp',
+      ]
