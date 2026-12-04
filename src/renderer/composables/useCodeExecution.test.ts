@@ -34,6 +34,7 @@ const setup = (streamingDisplay: boolean) => {
   }
   const tabsStore = {
     getConnectionConfig: vi.fn(() => ({ type: 'local' })),
+    updateTab: vi.fn(),
   }
   const loadersStore = { get: vi.fn(() => undefined) }
 
@@ -133,5 +134,16 @@ describe('useCodeExecution', () => {
     composable.executeHandler()
 
     expect((window.ipcRenderer.send as any).mock.calls.at(-1)[1]).toMatchObject({ code: 'echo 2;' })
+  })
+
+  it('does not throw when executing without a configured connection', () => {
+    const { tab, composable, tabsStore } = setup(false)
+    tabsStore.getConnectionConfig.mockReturnValue(undefined as any)
+    const send = vi.fn()
+    ;(window as any).ipcRenderer = { send }
+
+    expect(() => composable.executeHandler()).not.toThrow()
+    expect(send).not.toHaveBeenCalled()
+    expect(tab.value.result[0].output).toContain('No connection configured')
   })
 })

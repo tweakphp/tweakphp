@@ -18,6 +18,7 @@ import {
 
 const STOPPED_MESSAGE = 'Execution stopped by user'
 const NOT_TERMINABLE_MESSAGE = 'Execution could not be terminated (process is in an uninterruptible state)'
+import { completePhpStatement } from './complete-php-statement'
 
 export const init = async () => {
   ipcMain.on('client.connect', connect)
@@ -99,6 +100,8 @@ const execute = async (event: Electron.IpcMainEvent, payload: any) => {
       return
     }
 
+    const code = completePhpStatement(payload.code)
+
     // payload.streaming is display-only now: the transport always streams when supported
     if (typeof client.executeStreaming === 'function') {
       event.reply('client.execute.stream', {
@@ -107,7 +110,7 @@ const execute = async (event: Electron.IpcMainEvent, payload: any) => {
       })
 
       await client.executeStreaming(
-        payload.code,
+        code,
         payload.loader,
         (streamEvent: any) => {
           if (
@@ -139,7 +142,7 @@ const execute = async (event: Electron.IpcMainEvent, payload: any) => {
       return
     }
 
-    let result = await client.execute(payload.code, payload.loader)
+    let result = await client.execute(code, payload.loader)
     result = result.trim()
     let output: any = null
 

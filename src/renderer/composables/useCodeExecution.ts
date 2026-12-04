@@ -23,6 +23,7 @@ interface ExecuteStore {
 
 interface TabsStore {
   getConnectionConfig: (tab: Tab) => ConnectionConfig | undefined
+  updateTab: (tab: Tab) => void
 }
 
 interface LoadersStore {
@@ -51,6 +52,20 @@ export function useCodeExecution(options: {
     }
 
     const connection = options.tabsStore.getConnectionConfig(options.tab.value)
+    if (!connection) {
+      options.tab.value.queries = []
+      options.tab.value.result = [
+        {
+          line: 0,
+          code: '',
+          output: 'No connection configured for this project. Please select or reconnect an execution environment.',
+          html: '',
+        },
+      ]
+      options.tabsStore.updateTab(options.tab.value)
+      return
+    }
+
     const { loader } = options.tab.value
     const selected = options.codeEditor?.value?.getSelectedText() ?? ''
     const code = selected !== '' ? selected : options.tab.value.code

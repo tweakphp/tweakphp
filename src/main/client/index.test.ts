@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { init } from './index'
-import { ipcMain } from 'electron'
 
 // Prefix variable names with "mock" to allow referencing inside hoisted vi.mock factories
 const mockConnect = vi.fn()
@@ -23,6 +22,7 @@ vi.mock('./local', () => ({
     setup = mockSetup
     disconnect = mockDisconnect
     execute = mockExecute
+    executeStreaming = mockExecuteStreaming
     info = mockInfo
     action = mockAction
     getConnection() {
@@ -179,9 +179,37 @@ describe('IPC Router (index.ts)', () => {
   })
 
   describe('execute handler', () => {
+    it('adds a missing semicolon before executing without changing the payload', async () => {
+      const payload = { connection: { type: 'ssh' }, code: 'echo 1 // comment' }
+      mockConnect.mockResolvedValue(undefined)
+      mockExecute.mockResolvedValue('output')
+
+      await ipcHandlers['client.execute']({ reply: vi.fn() }, payload)
+
+      expect(mockExecute).toHaveBeenCalledWith('echo 1; // comment', undefined)
+      expect(payload.code).toBe('echo 1 // comment')
+    })
+
+    it('adds a missing semicolon for streaming execution', async () => {
+      mockConnect.mockResolvedValue(undefined)
+      mockExecuteStreaming.mockResolvedValue(undefined)
+
+      await ipcHandlers['client.execute'](
+        { reply: vi.fn() },
+        { connection: { type: 'local' }, code: 'echo 1', streaming: true }
+      )
+
+      expect(mockExecuteStreaming).toHaveBeenCalledWith(
+        'echo 1;',
+        undefined,
+        expect.any(Function),
+        expect.any(Function)
+      )
+    })
+
     it('successfully executes command and parses TWEAKPHP_RESULT payload', async () => {
       const mockEvent = { reply: vi.fn() }
-      const payload = { connection: { type: 'local' }, code: 'echo 1;', loader: 'my-loader', tabId: 5 }
+      const payload = { connection: { type: 'ssh' }, code: 'echo 1;', loader: 'my-loader', tabId: 5 }
 
       mockConnect.mockResolvedValue(undefined)
       mockExecute.mockResolvedValue('Some output\nTWEAKPHP_RESULT:{"val": 42}\n')
@@ -196,7 +224,7 @@ describe('IPC Router (index.ts)', () => {
 
     it('replies with raw execution results if TWEAKPHP_RESULT format is missing', async () => {
       const mockEvent = { reply: vi.fn() }
-      const payload = { connection: { type: 'local' }, code: 'echo 1;', tabId: 5 }
+      const payload = { connection: { type: 'ssh' }, code: 'echo 1;', tabId: 5 }
 
       mockConnect.mockResolvedValue(undefined)
       mockExecute.mockResolvedValue('Raw output\n')
@@ -208,7 +236,7 @@ describe('IPC Router (index.ts)', () => {
 
     it('replies with raw string payload when TWEAKPHP_RESULT is not valid JSON', async () => {
       const mockEvent = { reply: vi.fn() }
-      const payload = { connection: { type: 'local' }, code: 'echo 1;', tabId: 5 }
+      const payload = { connection: { type: 'ssh' }, code: 'echo 1;', tabId: 5 }
 
       mockConnect.mockResolvedValue(undefined)
       mockExecute.mockResolvedValue('TWEAKPHP_RESULT:not-json-payload\n')
@@ -220,7 +248,7 @@ describe('IPC Router (index.ts)', () => {
 
     it('parses TWEAKPHP_ERROR JSON payload and replies with structured error result', async () => {
       const mockEvent = { reply: vi.fn() }
-      const payload = { connection: { type: 'local' }, code: 'echo 1;', tabId: 5 }
+      const payload = { connection: { type: 'ssh' }, code: 'echo 1;', tabId: 5 }
 
       mockConnect.mockResolvedValue(undefined)
       mockExecute.mockResolvedValue(
@@ -246,7 +274,7 @@ describe('IPC Router (index.ts)', () => {
 
     it('parses TWEAKPHP_ERROR plain-text payload and extracts the line number', async () => {
       const mockEvent = { reply: vi.fn() }
-      const payload = { connection: { type: 'local' }, code: 'echo 1;', tabId: 5 }
+      const payload = { connection: { type: 'ssh' }, code: 'echo 1;', tabId: 5 }
 
       mockConnect.mockResolvedValue(undefined)
       mockExecute.mockResolvedValue('TWEAKPHP_ERROR:PHP Fatal error: something bad on line 7\n')
@@ -270,7 +298,7 @@ describe('IPC Router (index.ts)', () => {
 
     it('replies with error on failure', async () => {
       const mockEvent = { reply: vi.fn() }
-      const payload = { connection: { type: 'local' }, code: 'echo 1;', tabId: 5 }
+      const payload = { connection: { type: 'ssh' }, code: 'echo 1;', tabId: 5 }
 
       mockConnect.mockRejectedValue(new Error('Exec failed'))
 
