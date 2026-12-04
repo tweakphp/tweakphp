@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   LocalClient,
   getWslDetails,
@@ -40,12 +40,21 @@ vi.mock('../settings', () => ({
 }))
 
 describe('LocalClient WSL Support', () => {
+  const platformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')!
+  const setPlatform = (platform: NodeJS.Platform) => {
+    Object.defineProperty(process, 'platform', { ...platformDescriptor, value: platform })
+  }
+
   beforeEach(() => {
     vi.clearAllMocks()
     mockSettings.queryLog = false
     mockSettings.outputMode = 'output'
     vi.mocked(execFileSync).mockReturnValue('8.1\n' as any)
     vi.mocked(execSync).mockReturnValue('8.1\n')
+  })
+
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', platformDescriptor)
   })
 
   describe('getWslDetails', () => {
@@ -144,6 +153,7 @@ describe('LocalClient WSL Support', () => {
 
   describe('getPHPVersion', () => {
     it('returns the PHP version for non-WSL PHP', () => {
+      setPlatform('win32')
       vi.mocked(execFileSync).mockReturnValue('PHP 8.2.0 (cli) (built: ...)\n' as any)
       const version = getPHPVersion({ type: 'local', php: 'C:\\php\\php.exe', path: 'C:\\project' })
       expect(version).toBe('8.2')
@@ -154,7 +164,27 @@ describe('LocalClient WSL Support', () => {
       vi.mocked(execFileSync).mockReturnValue('PHP 8.3.0 (cli) (built: ...)\n' as any)
       const version = getPHPVersion({ type: 'local', php: 'php', path: '\\\\wsl.localhost\\Ubuntu\\project' })
       expect(version).toBe('8.3')
-      expect(execFileSync).toHaveBeenCalledWith('wsl', ['-d', 'Ubuntu', 'php', '-v'], expect.any(Object))
+      expect(execFileSync).toHaveBeenCalledWith(
+        'wsl',
+        ['-d', 'Ubuntu', 'sh', '-c', expect.stringContaining('command -v php'), 'tweakphp', '-v'],
+        expect.any(Object)
+      )
+    })
+
+    it('returns the PHP version when a Windows project uses a WSL PHP path', () => {
+      setPlatform('win32')
+      vi.mocked(execFileSync).mockReturnValue('PHP 8.5.1 (cli) (built: ...)\n' as any)
+      const version = getPHPVersion({
+        type: 'local',
+        php: '\\\\wsl.localhost\\Ubuntu\\home\\david\\.local\\share\\lerd\\bin\\php',
+        path: 'C:\\Users\\David\\project',
+      })
+      expect(version).toBe('8.5')
+      expect(execFileSync).toHaveBeenCalledWith(
+        'wsl',
+        ['-d', 'Ubuntu', '/home/david/.local/share/lerd/bin/php', '-v'],
+        expect.any(Object)
+      )
     })
 
     it('returns null on execution error', () => {
@@ -191,6 +221,7 @@ describe('LocalClient WSL Support', () => {
 
   describe('LocalClient Class', () => {
     it('executes a standard Windows path command', async () => {
+      setPlatform('win32')
       const client = new LocalClient({
         type: 'local',
         path: 'C:\\Users\\David\\project',
@@ -214,7 +245,8 @@ describe('LocalClient WSL Support', () => {
       )
     })
 
-    it('executes a standard Linux/macOS path command', async () => {
+    it.each(['linux', 'darwin'] as const)('executes a standard %s path command', async platform => {
+      setPlatform(platform)
       const client = new LocalClient({
         type: 'local',
         path: '/home/david/project',
@@ -259,9 +291,46 @@ describe('LocalClient WSL Support', () => {
         [
           '-d',
           'Ubuntu',
-          'php',
+          'sh',
+          '-c',
+          expect.stringContaining('command -v php'),
+          'tweakphp',
           expect.any(String),
           '/home/david/project',
+          'execute',
+          expect.any(String),
+          '--query-log=false',
+        ],
+        expect.any(Object),
+        expect.any(Function)
+      )
+    })
+
+    it('executes a Windows project using wsl wrapper when PHP path is inside WSL', async () => {
+      setPlatform('win32')
+      const client = new LocalClient({
+        type: 'local',
+        path: 'C:\\Users\\David\\project',
+        php: '\\\\wsl.localhost\\Ubuntu\\home\\david\\.local\\share\\lerd\\bin\\php',
+      })
+
+      vi.mocked(execFile).mockImplementation((...args: any[]) => {
+        const cb = args[args.length - 1]
+        if (typeof cb === 'function') {
+          cb(null, 'TWEAKPHP_RESULT:{"status":"success"}')
+        }
+        return {} as any
+      })
+
+      await client.execute('echo "hello";')
+      expect(execFile).toHaveBeenCalledWith(
+        'wsl',
+        [
+          '-d',
+          'Ubuntu',
+          '/home/david/.local/share/lerd/bin/php',
+          expect.any(String),
+          '/mnt/c/Users/David/project',
           'execute',
           expect.any(String),
           '--query-log=false',
@@ -307,6 +376,7 @@ describe('LocalClient WSL Support', () => {
     })
 
     it('executes a command with loader option', async () => {
+      setPlatform('win32')
       const client = new LocalClient({
         type: 'local',
         path: 'C:\\Users\\David\\project',
@@ -331,6 +401,7 @@ describe('LocalClient WSL Support', () => {
     })
 
     it('retrieves project info on standard Windows path', async () => {
+      setPlatform('win32')
       const client = new LocalClient({
         type: 'local',
         path: 'C:\\Users\\David\\project',
@@ -355,7 +426,8 @@ describe('LocalClient WSL Support', () => {
       )
     })
 
-    it('retrieves project info on standard Linux/macOS path', async () => {
+    it.each(['linux', 'darwin'] as const)('retrieves project info on standard %s path', async platform => {
+      setPlatform(platform)
       const client = new LocalClient({
         type: 'local',
         path: '/home/david/project',
@@ -399,13 +471,24 @@ describe('LocalClient WSL Support', () => {
       expect(info).toBe('Laravel Framework 10.0.0')
       expect(execFile).toHaveBeenCalledWith(
         'wsl',
-        ['-d', 'Ubuntu', 'php', expect.any(String), '/home/david/project', 'info'],
+        [
+          '-d',
+          'Ubuntu',
+          'sh',
+          '-c',
+          expect.stringContaining('command -v php'),
+          'tweakphp',
+          expect.any(String),
+          '/home/david/project',
+          'info',
+        ],
         expect.any(Object),
         expect.any(Function)
       )
     })
 
     it('retrieves project info with loader option', async () => {
+      setPlatform('win32')
       const client = new LocalClient({
         type: 'local',
         path: 'C:\\Users\\David\\project',
@@ -431,6 +514,7 @@ describe('LocalClient WSL Support', () => {
     })
 
     it('rejects the Promise when info shell execution fails', async () => {
+      setPlatform('win32')
       const client = new LocalClient({
         type: 'local',
         path: 'C:\\Users\\David\\project',

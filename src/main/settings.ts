@@ -5,8 +5,9 @@ import { app, ipcMain } from 'electron'
 import { Settings } from '../types/settings.type'
 import os from 'os'
 import { isWindows } from './system/platform.ts'
-import { execSync } from 'child_process'
+import { exec } from 'child_process'
 import { resolveOutputMode } from './utils/output-mode'
+import { detectWslPhpPathsInDistro } from './utils/wsl-php'
 
 const homeDir = os.homedir()
 
@@ -66,10 +67,7 @@ export const init = async () => {
     !isWindows() && (await lsp.init())
   })
 
-  ipcMain.on('settings.detect-php', async (event: any) => {
-    const paths = detectPhpPaths()
-    event.reply('settings.detect-php.reply', paths)
-  })
+  ipcMain.handle('settings.detect-php', async () => detectPhpPaths())
 
   // Awaitable variant used where callers need confirmation the write completed
   ipcMain.handle('settings.save', async (_event: any, data: Settings) => {
@@ -212,12 +210,17 @@ export const getSettings = () => {
   return settings
 }
 
-export const detectPhpPaths = (): string[] => {
+const runDetectionCommand = (command: string, encoding: BufferEncoding = 'utf8'): Promise<string> =>
+  new Promise(resolve => {
+    exec(command, { encoding, timeout: 2000, windowsHide: true }, (error, stdout) => resolve(error ? '' : stdout))
+  })
+
+export const detectPhpPaths = async (): Promise<string[]> => {
   const pathsSet = new Set<string>()
 
   try {
     const cmd = isWindows() ? 'where php' : 'which -a php'
-    const out = execSync(cmd, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    const out = await runDetectionCommand(cmd)
     if (out) {
       out.split(/\r?\n/).forEach(p => {
         const cleaned = p.trim()
@@ -256,7 +259,7 @@ export const detectPhpPaths = (): string[] => {
     })
 
     try {
-      const out = execSync('wsl -l -q', { encoding: 'utf16le', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 })
+      const out = await runDetectionCommand('wsl -l -q', 'utf16le')
       let distrosStr = out.toString()
       if (distrosStr.includes('\u0000')) {
         distrosStr = distrosStr.replace(/\u0000/g, '')
@@ -268,17 +271,10 @@ export const detectPhpPaths = (): string[] => {
         .filter(d => !d.toLowerCase().includes('docker'))
 
       for (const distro of distros) {
-        try {
-          const wslPhp = execSync(`wsl -d ${distro} which php`, {
-            encoding: 'utf8',
-            stdio: ['ignore', 'pipe', 'ignore'],
-            timeout: 1500,
-          }).trim()
-          if (wslPhp && !wslPhp.includes('not found') && wslPhp.startsWith('/')) {
-            const uncPath = `\\\\wsl.localhost\\${distro}${wslPhp.replace(/\//g, '\\')}`
-            pathsSet.add(uncPath)
-          }
-        } catch (e) {}
+        for (const wslPhp of await detectWslPhpPathsInDistro(distro)) {
+          const uncPath = `\\\\wsl.localhost\\${distro}${wslPhp.replace(/\//g, '\\')}`
+          pathsSet.add(uncPath)
+        }
       }
     } catch (e) {}
   } else {
