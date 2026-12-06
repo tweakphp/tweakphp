@@ -8,6 +8,7 @@
   import { ConnectReply } from '../../../types/client.type'
   import FormField from './FormField.vue'
   import ColorPickerInput from '../interactions/ColorPickerInput.vue'
+  import ErrorBanner from '../ErrorBanner.vue'
 
   import { useTabsStore } from '../../stores/tabs'
 
@@ -21,6 +22,8 @@
       required: false,
     },
   })
+
+  const errorResponse = ref<unknown>(null)
 
   const form: Ref<ConnectionConfig> = ref({
     type: 'ssh',
@@ -55,6 +58,7 @@
   })
 
   const connect = () => {
+    errorResponse.value = null
     sshStore.setConnecting(true)
     window.ipcRenderer.send('client.connect', {
       connection: { ...form.value },
@@ -70,19 +74,25 @@
     if (reply.data?.state === 'create-ssh') {
       sshStore.setConnecting(false)
       if (reply.connected) {
+        errorResponse.value = null
         // Connections are atomic to a project: tag the new connection with
         // the project that created it
         reply.connection.tab_id = tabsStore.current?.id ?? null
         sshStore.addConnection(reply.connection)
         emit('connected')
+      } else if (reply.error) {
+        errorResponse.value = reply.error
       }
     }
 
     if (reply.data?.state === 'edit-ssh') {
       sshStore.setConnecting(false)
       if (reply.connected) {
+        errorResponse.value = null
         sshStore.updateConnection(reply.connection.id, reply.connection)
         emit('connected')
+      } else if (reply.error) {
+        errorResponse.value = reply.error
       }
     }
   }
@@ -134,6 +144,7 @@
         <TextInput class="w-full" id="path" v-model="form.path" placeholder="/var/www" />
       </FormField>
     </form>
+    <ErrorBanner v-if="errorResponse" :error="errorResponse" class="mt-3" dismissible @dismiss="errorResponse = null" />
   </div>
 </template>
 

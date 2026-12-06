@@ -10,6 +10,7 @@
   import { useConnectionView } from '../../composables/useConnectionView'
   import RowActions from '../interactions/RowActions.vue'
   import EmptyState from '../EmptyState.vue'
+  import ErrorBanner from '../ErrorBanner.vue'
   import { computed } from 'vue'
   import { useTabsStore } from '../../stores/tabs'
 
@@ -23,13 +24,14 @@
   )
 
   /* @ts-ignore */
-  const { connectModal, connecting, editId, add, edit, remove } = useConnectionView({
+  const { connectModal, connecting, editId, error, clearError, add, edit, remove } = useConnectionView({
     store: sshStore,
     connectState: 'connect-ssh',
     emit,
   })
 
   const connect = (connection: ConnectionConfig) => {
+    clearError()
     connecting.value = connection.id
     window.ipcRenderer.send('client.connect', {
       connection: { ...connection },
@@ -87,6 +89,7 @@
         </template>
       </div>
       <EmptyState v-if="projectConnections.length === 0" message="No connections yet, click the + button to add one." />
+      <ErrorBanner v-if="error" :error="error" dismissible @dismiss="clearError" />
     </div>
     <SSHConnectModal ref="connectModal" :id="editId" />
   </div>

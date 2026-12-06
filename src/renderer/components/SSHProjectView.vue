@@ -10,6 +10,7 @@
   import EmptyState from './EmptyState.vue'
   import AutoScrollText from './AutoScrollText.vue'
   import RowActions from './interactions/RowActions.vue'
+  import ErrorBanner from './ErrorBanner.vue'
   import SSHConnectModal from './modals/SSHConnectModal.vue'
   import events from '../events'
   import router from '../router'
@@ -21,7 +22,7 @@
 
   const emit = defineEmits(['opened'])
 
-  const { connectModal, connecting, editId, add, edit, remove } = useConnectionView({
+  const { connectModal, connecting, editId, error, clearError, add, edit, remove } = useConnectionView({
     store: sshStore,
     connectState: 'connect-ssh',
     emit: (event: string, ...args: any[]) => {
@@ -34,6 +35,7 @@
   })
 
   const connect = (connection: ConnectionConfig) => {
+    clearError()
     connecting.value = connection.id
     window.ipcRenderer.send('client.connect', {
       connection: { ...connection },
@@ -83,6 +85,7 @@
       <SecondaryButton @click="add"> Add connection </SecondaryButton>
     </div>
     <Divider class="mt-3" />
+    <ErrorBanner v-if="error" :error="error" class="mt-3" dismissible @dismiss="clearError" />
     <div class="space-y-3 mt-3">
       <div class="flex items-center justify-between" v-for="connection in sshStore.connections" :key="connection.id">
         <button type="button" class="w-full flex items-start" @click="connect(connection)">

@@ -12,6 +12,7 @@ import { useWorkerFactory } from 'monaco-editor-wrapper/workerFactory'
 import { plugin as VueTippy } from 'vue-tippy'
 import { runLocalStorageMigration } from './utils/migration'
 import { useTabsStore } from './stores/tabs'
+import { useDockerStore } from './stores/docker'
 import { useSSHStore } from './stores/ssh'
 import { useKubectlStore } from './stores/kubectl'
 import { useVaporStore } from './stores/vapor'
@@ -39,6 +40,7 @@ const bootstrap = async () => {
   app.use(VueTippy)
 
   const tabsStore = useTabsStore(pinia)
+  const dockerStore = useDockerStore(pinia)
   const sshStore = useSSHStore(pinia)
   const kubectlStore = useKubectlStore(pinia)
   const vaporStore = useVaporStore(pinia)
@@ -53,6 +55,7 @@ const bootstrap = async () => {
   await Promise.all([
     tabsStore.ready,
     connectionsStore.ready,
+    dockerStore.ready,
     sshStore.ready,
     kubectlStore.ready,
     vaporStore.ready,

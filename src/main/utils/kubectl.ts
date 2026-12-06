@@ -6,6 +6,10 @@ import { buildPosixStopScript, StopSignal } from './stop-command'
 const KUBECTL_SETUP_TIMEOUT = 30_000
 const KUBECTL_EXECUTION_TIMEOUT = 60_000
 
+const toKubectlError = (error: unknown): Error => {
+  return error instanceof Error ? error : new Error(String(error))
+}
+
 export class Kubectl {
   constructor() {}
 
@@ -18,8 +22,8 @@ export class Kubectl {
       }
 
       return []
-    } catch (error: any) {
-      throw new Error(error)
+    } catch (error: unknown) {
+      throw toKubectlError(error)
     }
   }
 
@@ -44,8 +48,8 @@ export class Kubectl {
       }
 
       return []
-    } catch (error: any) {
-      throw new Error(error)
+    } catch (error: unknown) {
+      throw toKubectlError(error)
     }
   }
 
@@ -72,8 +76,8 @@ export class Kubectl {
       }
 
       return []
-    } catch (error: any) {
-      throw new Error(error)
+    } catch (error: unknown) {
+      throw toKubectlError(error)
     }
   }
 
@@ -84,8 +88,8 @@ export class Kubectl {
   ): Promise<string> {
     try {
       return (await this.run(this.getExecArgs(command, params), timeout)).trim()
-    } catch (error: any) {
-      throw new Error(error)
+    } catch (error: unknown) {
+      throw toKubectlError(error)
     }
   }
 
@@ -98,8 +102,8 @@ export class Kubectl {
   ): Promise<void> {
     try {
       await this.run(this.getExecArgs(buildPosixStopScript(pid, clientPattern, signal), params), timeout)
-    } catch (error: any) {
-      throw new Error(error)
+    } catch (error: unknown) {
+      throw toKubectlError(error)
     }
   }
 
@@ -174,8 +178,8 @@ export class Kubectl {
         KUBECTL_SETUP_TIMEOUT,
         localPathApi.dirname(localPath)
       )
-    } catch (error: any) {
-      throw new Error(error)
+    } catch (error: unknown) {
+      throw toKubectlError(error)
     }
   }
 

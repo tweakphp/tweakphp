@@ -13,6 +13,7 @@
   import RowActions from './interactions/RowActions.vue'
   import DropDown from './DropDown.vue'
   import DropDownItem from './DropDownItem.vue'
+  import ErrorBanner from './ErrorBanner.vue'
   import KubectlConnectModal from './modals/KubectlConnectModal.vue'
   import events from '../events'
   import router from '../router'
@@ -27,7 +28,7 @@
   const loadingPods = ref(false)
   const pods = ref<string[]>([])
 
-  const { connectModal, connecting, editId, add, edit, remove } = useConnectionView({
+  const { connectModal, connecting, editId, error, clearError, add, edit, remove } = useConnectionView({
     store: kubectlStore,
     connectState: 'connect',
     emit: (event: string, ...args: any[]) => {
@@ -43,6 +44,7 @@
   })
 
   const getPods = (connection: ConnectionConfig) => {
+    clearError()
     loadingPods.value = true
     window.ipcRenderer.send('client.action', {
       type: 'getPods',
@@ -51,6 +53,7 @@
   }
 
   const connect = (connection: ConnectionConfig, pod: string) => {
+    clearError()
     connecting.value = connection.id
     connection.pod = pod
     window.ipcRenderer.send('client.connect', {
@@ -83,10 +86,10 @@
     }
     loadingPods.value = false
     if (reply.error) {
-      alert(reply.error)
+      error.value = reply.error
       return
     }
-    pods.value = reply.result
+    pods.value = reply.result || []
   }
 
   onMounted(() => {
@@ -104,6 +107,7 @@
       <SecondaryButton @click="add"> Add connection </SecondaryButton>
     </div>
     <Divider class="mt-3" />
+    <ErrorBanner v-if="error" :error="error" class="mt-3" dismissible @dismiss="clearError" />
     <div class="space-y-3 mt-3">
       <div
         class="flex items-center justify-between"
