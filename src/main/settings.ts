@@ -5,8 +5,9 @@ import { app, ipcMain } from 'electron'
 import { Settings, LanguageServer } from '../types/settings.type'
 import os from 'os'
 import { isWindows } from './system/platform.ts'
-import { execSync } from 'child_process'
+import { exec } from 'child_process'
 import { resolveOutputMode } from './utils/output-mode'
+import { detectWslPhpPathsInDistro } from './utils/wsl-php'
 
 const homeDir = os.homedir()
 
@@ -42,6 +43,12 @@ const defaultSettings: Settings = {
   theme: 'dracula',
   editorFontSize: 15,
   editorWordWrap: 'on',
+  editorLineNumbers: 'on',
+  editorIndentGuides: 'on',
+  outputFontSize: 15,
+  outputWordWrap: 'on',
+  outputLineNumbers: 'on',
+  outputIndentGuides: 'on',
   layout: 'vertical',
   outputMode: 'output',
   languageServer: 'intelephense',
@@ -71,10 +78,7 @@ export const init = async () => {
     await lsp.init()
   })
 
-  ipcMain.on('settings.detect-php', async (event: any) => {
-    const paths = detectPhpPaths()
-    event.reply('settings.detect-php.reply', paths)
-  })
+  ipcMain.handle('settings.detect-php', async () => detectPhpPaths())
 
   // Awaitable variant used where callers need confirmation the write completed
   ipcMain.handle('settings.save', async (_event: any, data: Settings) => {
@@ -101,11 +105,38 @@ const handlePhpExecutable = (_event: any, phpPath: string) => {
   return phpPath
 }
 
+const isPlainObject = (value: unknown): value is Record<string, any> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const backupCorruptedSettings = () => {
+  try {
+    if (fs.existsSync(settingsPath)) {
+      fs.renameSync(settingsPath, `${settingsPath}.corrupt`)
+    }
+  } catch (err) {
+    console.error('Failed to back up corrupted settings.json:', err)
+  }
+}
+
 export const setSettings = (data: Settings) => {
   data.dockerKubectlExecutionTimeoutSeconds = normalizeDockerKubectlExecutionTimeoutSeconds(
     data.dockerKubectlExecutionTimeoutSeconds
   )
-  fs.writeFileSync(settingsPath, JSON.stringify(data))
+  // Write atomically via a temp file in the same directory so interrupted writes do not leave a NUL-filled settings.json.
+  const tmpPath = `${settingsPath}.${process.pid}.tmp`
+  try {
+    fs.writeFileSync(tmpPath, JSON.stringify(data))
+    fs.renameSync(tmpPath, settingsPath)
+  } catch (error) {
+    try {
+      if (fs.existsSync(tmpPath)) {
+        fs.unlinkSync(tmpPath)
+      }
+    } catch {
+      // Best-effort cleanup
+    }
+    throw error
+  }
 }
 
 export const getSettings = () => {
@@ -116,15 +147,45 @@ export const getSettings = () => {
     settingsRaw = fs.readFileSync(settingsPath).toString()
   }
 
-  if (settingsRaw) {
-    let settingsJson = JSON.parse(settingsRaw)
+  let settingsJson: Record<string, any> | null = null
+  let shouldResetCorrupted = false
+
+  if (settingsRaw.trim()) {
+    try {
+      const parsed: unknown = JSON.parse(settingsRaw)
+      if (isPlainObject(parsed)) {
+        settingsJson = parsed
+      } else {
+        console.error('Invalid settings.json content: expected a JSON object, resetting to defaults.')
+        shouldResetCorrupted = true
+      }
+    } catch (error) {
+      console.error('Failed to parse settings.json, resetting to defaults:', error)
+      shouldResetCorrupted = true
+    }
+  } else if (fs.existsSync(settingsPath)) {
+    console.error('settings.json is empty, resetting to defaults.')
+    shouldResetCorrupted = true
+  }
+
+  if (settingsJson) {
+    const editorFontSize = settingsJson.editorFontSize || defaultSettings.editorFontSize
+    const editorWordWrap = settingsJson.editorWordWrap || defaultSettings.editorWordWrap
+    const editorLineNumbers = settingsJson.editorLineNumbers || defaultSettings.editorLineNumbers
+    const editorIndentGuides = settingsJson.editorIndentGuides || defaultSettings.editorIndentGuides
     settings = {
       version: defaultSettings.version,
       laravelPath: defaultSettings.laravelPath,
       php: settingsJson.php || defaultSettings.php,
       theme: settingsJson.theme || defaultSettings.theme,
-      editorFontSize: settingsJson.editorFontSize || defaultSettings.editorFontSize,
-      editorWordWrap: settingsJson.editorWordWrap || defaultSettings.editorWordWrap,
+      editorFontSize,
+      editorWordWrap,
+      editorLineNumbers,
+      editorIndentGuides,
+      outputFontSize: settingsJson.outputFontSize || editorFontSize,
+      outputWordWrap: settingsJson.outputWordWrap || editorWordWrap,
+      outputLineNumbers: settingsJson.outputLineNumbers || editorLineNumbers,
+      outputIndentGuides: settingsJson.outputIndentGuides || editorIndentGuides,
       layout: settingsJson.layout || defaultSettings.layout,
       outputMode: resolveOutputMode(settingsJson),
       languageServer: normalizeLanguageServer(settingsJson.languageServer),
@@ -161,19 +222,27 @@ export const getSettings = () => {
       setSettings(settings)
     }
   } else {
-    settings = defaultSettings
+    if (shouldResetCorrupted) {
+      backupCorruptedSettings()
+    }
+    settings = { ...defaultSettings }
     setSettings(settings)
   }
 
   return settings
 }
 
-export const detectPhpPaths = (): string[] => {
+const runDetectionCommand = (command: string, encoding: BufferEncoding = 'utf8'): Promise<string> =>
+  new Promise(resolve => {
+    exec(command, { encoding, timeout: 2000, windowsHide: true }, (error, stdout) => resolve(error ? '' : stdout))
+  })
+
+export const detectPhpPaths = async (): Promise<string[]> => {
   const pathsSet = new Set<string>()
 
   try {
     const cmd = isWindows() ? 'where php' : 'which -a php'
-    const out = execSync(cmd, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    const out = await runDetectionCommand(cmd)
     if (out) {
       out.split(/\r?\n/).forEach(p => {
         const cleaned = p.trim()
@@ -212,7 +281,7 @@ export const detectPhpPaths = (): string[] => {
     })
 
     try {
-      const out = execSync('wsl -l -q', { encoding: 'utf16le', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 })
+      const out = await runDetectionCommand('wsl -l -q', 'utf16le')
       let distrosStr = out.toString()
       if (distrosStr.includes('\u0000')) {
         distrosStr = distrosStr.replace(/\u0000/g, '')
@@ -224,17 +293,10 @@ export const detectPhpPaths = (): string[] => {
         .filter(d => !d.toLowerCase().includes('docker'))
 
       for (const distro of distros) {
-        try {
-          const wslPhp = execSync(`wsl -d ${distro} which php`, {
-            encoding: 'utf8',
-            stdio: ['ignore', 'pipe', 'ignore'],
-            timeout: 1500,
-          }).trim()
-          if (wslPhp && !wslPhp.includes('not found') && wslPhp.startsWith('/')) {
-            const uncPath = `\\\\wsl.localhost\\${distro}${wslPhp.replace(/\//g, '\\')}`
-            pathsSet.add(uncPath)
-          }
-        } catch (e) {}
+        for (const wslPhp of await detectWslPhpPathsInDistro(distro)) {
+          const uncPath = `\\\\wsl.localhost\\${distro}${wslPhp.replace(/\//g, '\\')}`
+          pathsSet.add(uncPath)
+        }
       }
     } catch (e) {}
   } else {
