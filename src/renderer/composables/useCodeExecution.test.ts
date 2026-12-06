@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ref, type Ref } from 'vue'
 import { useCodeExecution } from './useCodeExecution'
+import events from '../events'
 import type { Tab } from '../../types/tab.type'
 
 const { prepareExecutionMock } = vi.hoisted(() => ({
@@ -28,7 +29,7 @@ const createTab = (): Tab =>
 
 const setup = (streamingDisplay: boolean) => {
   const tab = ref<Tab>(createTab())
-  const settingsStore = { settings: { streaming: streamingDisplay } }
+  const settingsStore = { settings: { php: '/usr/bin/php', streaming: streamingDisplay } }
   const executeStore = {
     isExecuting: vi.fn(() => false),
     startExecution: vi.fn(),
@@ -56,7 +57,7 @@ const setupWithEditor = (codeEditor: Ref<{ getSelectedText: () => string }>) => 
   const composable = useCodeExecution({
     tab,
     codeEditor,
-    settingsStore: { settings: { streaming: true } },
+    settingsStore: { settings: { php: '/usr/bin/php', streaming: true } },
     executeStore: { isExecuting: vi.fn(() => false), startExecution: vi.fn() },
     tabsStore: { getConnectionConfig: vi.fn(() => ({ type: 'local' })) },
     loadersStore: { get: vi.fn(() => undefined) },
@@ -147,5 +148,31 @@ describe('useCodeExecution', () => {
     expect(() => composable.executeHandler()).not.toThrow()
     expect(send).not.toHaveBeenCalled()
     expect(tab.value.result[0].output).toContain('No connection configured')
+  })
+
+  it('requests PHP path configuration instead of executing local code when PHP path is empty', () => {
+    const tab = ref<Tab>(createTab())
+    const executeStore = {
+      isExecuting: vi.fn(() => false),
+      startExecution: vi.fn(),
+    }
+    const listener = vi.fn()
+    events.addEventListener('settings.php-required', listener)
+
+    const execution = useCodeExecution({
+      tab,
+      settingsStore: { settings: { php: '', streaming: false } },
+      executeStore,
+      tabsStore: { getConnectionConfig: () => ({ type: 'local', path: '/tmp/project', php: '' }), updateTab: vi.fn() },
+      loadersStore: { get: () => undefined },
+    } as any)
+
+    execution.executeHandler()
+
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect((listener.mock.calls[0][0] as CustomEvent).detail).toEqual({ tabId: 5 })
+    expect(executeStore.startExecution).not.toHaveBeenCalled()
+    expect(window.ipcRenderer.send).not.toHaveBeenCalled()
+    events.removeEventListener('settings.php-required', listener)
   })
 })

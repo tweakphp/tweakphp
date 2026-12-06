@@ -5,6 +5,13 @@ import * as fs from 'node:fs'
 
 vi.mock('child_process', () => ({
   execSync: vi.fn(),
+  exec: vi.fn((command, options, callback) => {
+    try {
+      callback(null, vi.mocked(execSync)(command, options), '')
+    } catch (error) {
+      callback(error, '', '')
+    }
+  }),
 }))
 
 vi.mock('node:fs', () => ({
@@ -280,7 +287,7 @@ describe('Settings Management (settings.ts)', () => {
         vi.mocked(isWindows).mockReturnValue(true)
       })
 
-      it('finds PHP in system PATH using where command', () => {
+      it('finds PHP in system PATH using where command', async () => {
         vi.mocked(execSync).mockImplementation((cmd: any) => {
           if (cmd === 'where php') {
             return 'C:\\php\\php.exe\nC:\\custom-path\\php.exe\n'
@@ -295,12 +302,12 @@ describe('Settings Management (settings.ts)', () => {
           return p === 'C:\\php\\php.exe' || p === 'C:\\custom-path\\php.exe'
         })
 
-        const paths = detectPhpPaths()
+        const paths = await detectPhpPaths()
         expect(paths).toContain('C:\\php\\php.exe')
         expect(paths).toContain('C:\\custom-path\\php.exe')
       })
 
-      it('scans common Windows folders and Laragon installations', () => {
+      it('scans common Windows folders and Laragon installations', async () => {
         vi.mocked(execSync).mockImplementation((cmd: any) => {
           if (cmd === 'where php') throw new Error('not found')
           if (cmd === 'wsl -l -q') throw new Error('no wsl')
@@ -326,14 +333,14 @@ describe('Settings Management (settings.ts)', () => {
           return []
         })
 
-        const paths = detectPhpPaths()
+        const paths = await detectPhpPaths()
         const normalizedPaths = paths.map(p => p.replace(/\\/g, '/'))
         expect(normalizedPaths).toContain('C:/xampp/php/php.exe')
         expect(normalizedPaths).toContain('/mocked/home/AppData/Local/Herd/bin/php.exe')
         expect(normalizedPaths).toContain('C:/laragon/bin/php/php-8.1/php.exe')
       })
 
-      it('queries and translates WSL distro paths to Windows UNC paths', () => {
+      it('queries and translates WSL distro paths to Windows UNC paths', async () => {
         vi.mocked(execSync).mockImplementation((cmd: any) => {
           if (cmd === 'where php') throw new Error('not found')
           if (cmd.startsWith('wsl -l -q')) {
@@ -347,8 +354,29 @@ describe('Settings Management (settings.ts)', () => {
 
         vi.mocked(fs.existsSync).mockReturnValue(false)
 
-        const paths = detectPhpPaths()
+        const paths = await detectPhpPaths()
         expect(paths).toContain('\\\\wsl.localhost\\Ubuntu\\usr\\bin\\php')
+      })
+
+      it('detects user-space WSL PHP shims (such as Lerd) when which php fails', async () => {
+        vi.mocked(execSync).mockImplementation((cmd: any) => {
+          if (cmd === 'where php') throw new Error('not found')
+          if (cmd.startsWith('wsl -l -q')) {
+            return Buffer.from('U\u0000b\u0000u\u0000n\u0000t\u0000u\u0000\n\u0000', 'utf8')
+          }
+          if (cmd.includes('which php')) {
+            throw new Error('php not found')
+          }
+          if (cmd.includes('lerd/bin/php')) {
+            return '/home/david/.local/share/lerd/bin/php\n'
+          }
+          return ''
+        })
+
+        vi.mocked(fs.existsSync).mockReturnValue(false)
+
+        const paths = await detectPhpPaths()
+        expect(paths).toContain('\\\\wsl.localhost\\Ubuntu\\home\\david\\.local\\share\\lerd\\bin\\php')
       })
     })
 
@@ -357,7 +385,7 @@ describe('Settings Management (settings.ts)', () => {
         vi.mocked(isWindows).mockReturnValue(false)
       })
 
-      it('finds PHP in system PATH using which command', () => {
+      it('finds PHP in system PATH using which command', async () => {
         vi.mocked(execSync).mockImplementation((cmd: any) => {
           if (cmd === 'which -a php') {
             return '/usr/local/bin/php\n'
@@ -369,11 +397,11 @@ describe('Settings Management (settings.ts)', () => {
           return p === '/usr/local/bin/php'
         })
 
-        const paths = detectPhpPaths()
+        const paths = await detectPhpPaths()
         expect(paths).toContain('/usr/local/bin/php')
       })
 
-      it('scans common Linux and macOS homebrew paths', () => {
+      it('scans common Linux and macOS homebrew paths', async () => {
         vi.mocked(execSync).mockImplementation(() => {
           throw new Error('not found')
         })
@@ -382,7 +410,7 @@ describe('Settings Management (settings.ts)', () => {
           return p === '/usr/bin/php' || p === '/opt/homebrew/bin/php'
         })
 
-        const paths = detectPhpPaths()
+        const paths = await detectPhpPaths()
         expect(paths).toContain('/usr/bin/php')
         expect(paths).toContain('/opt/homebrew/bin/php')
       })
