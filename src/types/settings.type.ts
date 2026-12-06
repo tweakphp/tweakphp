@@ -1,5 +1,7 @@
 export type OutputMode = 'output' | 'stacked' | 'full'
 
+export type LanguageServer = 'intelephense' | 'phpantom'
+
 export interface Settings {
   version: string
   laravelPath: string
@@ -15,6 +17,7 @@ export interface Settings {
   outputIndentGuides: string
   layout: string
   outputMode: OutputMode
+  languageServer: LanguageServer
   vimMode: string
   stackedDump: string
   windowWidth: number
