@@ -1,6 +1,8 @@
+import { randomBytes } from 'crypto'
 import { Client } from './client.interface'
 
 export abstract class BaseClient implements Client {
+  readonly executionToken = randomBytes(16).toString('hex')
   constructor(public connection: any) {}
 
   async connect(): Promise<void> {
