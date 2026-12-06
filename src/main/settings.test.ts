@@ -1,10 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { detectPhpPaths, getSettings, setSettings, init, settingsPath } from './settings'
+import { detectPhpPaths, getSettings, setSettings, init, settingsPath, normalizeLanguageServer } from './settings'
 import { execSync } from 'child_process'
 import * as fs from 'node:fs'
 
 vi.mock('child_process', () => ({
   execSync: vi.fn(),
+  exec: vi.fn((command, options, callback) => {
+    try {
+      callback(null, vi.mocked(execSync)(command, options), '')
+    } catch (error) {
+      callback(error, '', '')
+    }
+  }),
 }))
 
 vi.mock('node:fs', () => ({
@@ -13,6 +20,8 @@ vi.mock('node:fs', () => ({
   readdirSync: vi.fn(),
   writeFileSync: vi.fn(),
   readFileSync: vi.fn(),
+  renameSync: vi.fn(),
+  unlinkSync: vi.fn(),
   lstatSync: vi.fn(),
 }))
 
@@ -62,11 +71,19 @@ describe('Settings Management (settings.ts)', () => {
       const settings = getSettings()
       expect(settings.version).toBe('0.13.1')
       expect(settings.theme).toBe('dracula')
+      expect(settings.languageServer).toBe('intelephense')
       expect(settings.laravelPath).toBe('/mocked/home/.tweakphp_dev/laravel')
       expect(settings.streaming).toBe(true)
       expect(settings.queryLog).toBe(false)
       expect(settings.dockerKubectlExecutionTimeoutSeconds).toBe(60)
       expect(fs.writeFileSync).toHaveBeenCalled()
+    })
+
+    it('reads a stored languageServer setting', () => {
+      vi.mocked(fs.existsSync).mockReturnValue(true)
+      vi.mocked(fs.readFileSync).mockReturnValue(Buffer.from(JSON.stringify({ languageServer: 'phpantom' })))
+
+      expect(getSettings().languageServer).toBe('phpantom')
     })
 
     it('returns merged settings when settings.json exists', () => {
@@ -80,6 +97,8 @@ describe('Settings Management (settings.ts)', () => {
       expect(settings.theme).toBe('monokai')
       expect(settings.editorFontSize).toBe(18)
       expect(settings.editorWordWrap).toBe('on')
+      expect(settings.editorLineNumbers).toBe('on')
+      expect(settings.editorIndentGuides).toBe('on')
       expect(settings.streaming).toBe(true)
       expect(settings.queryLog).toBe(false)
       expect(settings.dockerKubectlExecutionTimeoutSeconds).toBe(60)
@@ -103,6 +122,55 @@ describe('Settings Management (settings.ts)', () => {
       expect(settings.queryLog).toBe(true)
     })
 
+    it('preserves disabled line numbers and indent guides', () => {
+      vi.mocked(fs.existsSync).mockReturnValue(true)
+      vi.mocked(fs.readFileSync).mockReturnValue(
+        Buffer.from(JSON.stringify({ editorLineNumbers: 'off', editorIndentGuides: 'off' }))
+      )
+
+      const settings = getSettings()
+
+      expect(settings.editorLineNumbers).toBe('off')
+      expect(settings.editorIndentGuides).toBe('off')
+    })
+
+    it('defaults output display settings to the editor values when unset', () => {
+      vi.mocked(fs.existsSync).mockReturnValue(true)
+      vi.mocked(fs.readFileSync).mockReturnValue(
+        Buffer.from(JSON.stringify({ editorFontSize: 18, editorWordWrap: 'off', editorLineNumbers: 'off' }))
+      )
+
+      const settings = getSettings()
+
+      expect(settings.outputFontSize).toBe(18)
+      expect(settings.outputWordWrap).toBe('off')
+      expect(settings.outputLineNumbers).toBe('off')
+      expect(settings.outputIndentGuides).toBe('on')
+    })
+
+    it('keeps output display settings independent of the editor once set', () => {
+      vi.mocked(fs.existsSync).mockReturnValue(true)
+      vi.mocked(fs.readFileSync).mockReturnValue(
+        Buffer.from(
+          JSON.stringify({
+            editorFontSize: 18,
+            editorLineNumbers: 'on',
+            outputFontSize: 12,
+            outputLineNumbers: 'off',
+            outputIndentGuides: 'off',
+          })
+        )
+      )
+
+      const settings = getSettings()
+
+      expect(settings.editorFontSize).toBe(18)
+      expect(settings.editorLineNumbers).toBe('on')
+      expect(settings.outputFontSize).toBe(12)
+      expect(settings.outputLineNumbers).toBe('off')
+      expect(settings.outputIndentGuides).toBe('off')
+    })
+
     it('ignores stored laravelPath and re-persists settings when stored version or laravelPath differ', () => {
       vi.mocked(fs.existsSync).mockReturnValue(true)
       vi.mocked(fs.readFileSync).mockReturnValue(
@@ -112,7 +180,11 @@ describe('Settings Management (settings.ts)', () => {
       const settings = getSettings()
       expect(settings.version).toBe('0.13.1')
       expect(settings.laravelPath).toBe('/mocked/home/.tweakphp_dev/laravel')
-      expect(fs.writeFileSync).toHaveBeenCalledWith(settingsPath, JSON.stringify(settings))
+      expect(fs.writeFileSync).toHaveBeenCalledWith(
+        expect.stringContaining(`${settingsPath}.`),
+        JSON.stringify(settings)
+      )
+      expect(fs.renameSync).toHaveBeenCalledWith(expect.stringContaining(`${settingsPath}.`), settingsPath)
     })
 
     it('does not re-persist settings when stored version and laravelPath already match defaults', () => {
@@ -133,10 +205,45 @@ describe('Settings Management (settings.ts)', () => {
       expect(fs.writeFileSync).not.toHaveBeenCalled()
     })
 
-    it('writes settings to disk via setSettings', () => {
+    it('writes settings atomically to disk via setSettings', () => {
       const data: any = { theme: 'github' }
       setSettings(data)
-      expect(fs.writeFileSync).toHaveBeenCalledWith(expect.any(String), JSON.stringify(data))
+      const tmpPath = `${settingsPath}.${process.pid}.tmp`
+      expect(fs.writeFileSync).toHaveBeenCalledWith(tmpPath, JSON.stringify(data))
+      expect(fs.renameSync).toHaveBeenCalledWith(tmpPath, settingsPath)
+    })
+
+    it('cleans up temp file if atomic rename fails in setSettings', () => {
+      const tmpPath = `${settingsPath}.${process.pid}.tmp`
+      vi.mocked(fs.existsSync).mockImplementation((p: any) => p === tmpPath)
+      vi.mocked(fs.renameSync).mockImplementationOnce(() => {
+        throw new Error('EPERM')
+      })
+
+      expect(() => setSettings({ theme: 'github' } as any)).toThrow('EPERM')
+      expect(fs.unlinkSync).toHaveBeenCalledWith(tmpPath)
+    })
+
+    it.each([
+      ['NUL-filled buffer', '\u0000'.repeat(128)],
+      ['truncated JSON', '{"theme":'],
+      ['empty file', '   '],
+      ['JSON null', 'null'],
+      ['JSON array', '[]'],
+      ['JSON primitive', '123'],
+    ])('recovers to default settings when settings.json contains %s', (_label, raw) => {
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.mocked(fs.existsSync).mockReturnValue(true)
+      vi.mocked(fs.readFileSync).mockReturnValue(Buffer.from(raw))
+
+      const settings = getSettings()
+
+      expect(settings.version).toBe('0.13.1')
+      expect(settings.theme).toBe('dracula')
+      expect(fs.renameSync).toHaveBeenCalledWith(settingsPath, `${settingsPath}.corrupt`)
+      expect(fs.writeFileSync).toHaveBeenCalledWith(`${settingsPath}.${process.pid}.tmp`, JSON.stringify(settings))
+      expect(fs.renameSync).toHaveBeenCalledWith(`${settingsPath}.${process.pid}.tmp`, settingsPath)
+      consoleErrorSpy.mockRestore()
     })
 
     it('normalizes Docker and Kubernetes execution timeouts', () => {
@@ -146,6 +253,20 @@ describe('Settings Management (settings.ts)', () => {
       )
 
       expect(getSettings().dockerKubectlExecutionTimeoutSeconds).toBe(3600)
+    })
+  })
+
+  describe('normalizeLanguageServer', () => {
+    it('accepts known servers', () => {
+      expect(normalizeLanguageServer('intelephense')).toBe('intelephense')
+      expect(normalizeLanguageServer('phpantom')).toBe('phpantom')
+    })
+
+    it('falls back to intelephense for unknown or missing values', () => {
+      expect(normalizeLanguageServer(undefined)).toBe('intelephense')
+      expect(normalizeLanguageServer('')).toBe('intelephense')
+      expect(normalizeLanguageServer('phpactor')).toBe('intelephense')
+      expect(normalizeLanguageServer(42)).toBe('intelephense')
     })
   })
 
@@ -188,7 +309,7 @@ describe('Settings Management (settings.ts)', () => {
         vi.mocked(isWindows).mockReturnValue(true)
       })
 
-      it('finds PHP in system PATH using where command', () => {
+      it('finds PHP in system PATH using where command', async () => {
         vi.mocked(execSync).mockImplementation((cmd: any) => {
           if (cmd === 'where php') {
             return 'C:\\php\\php.exe\nC:\\custom-path\\php.exe\n'
@@ -203,12 +324,12 @@ describe('Settings Management (settings.ts)', () => {
           return p === 'C:\\php\\php.exe' || p === 'C:\\custom-path\\php.exe'
         })
 
-        const paths = detectPhpPaths()
+        const paths = await detectPhpPaths()
         expect(paths).toContain('C:\\php\\php.exe')
         expect(paths).toContain('C:\\custom-path\\php.exe')
       })
 
-      it('scans common Windows folders and Laragon installations', () => {
+      it('scans common Windows folders and Laragon installations', async () => {
         vi.mocked(execSync).mockImplementation((cmd: any) => {
           if (cmd === 'where php') throw new Error('not found')
           if (cmd === 'wsl -l -q') throw new Error('no wsl')
@@ -234,14 +355,14 @@ describe('Settings Management (settings.ts)', () => {
           return []
         })
 
-        const paths = detectPhpPaths()
+        const paths = await detectPhpPaths()
         const normalizedPaths = paths.map(p => p.replace(/\\/g, '/'))
         expect(normalizedPaths).toContain('C:/xampp/php/php.exe')
         expect(normalizedPaths).toContain('/mocked/home/AppData/Local/Herd/bin/php.exe')
         expect(normalizedPaths).toContain('C:/laragon/bin/php/php-8.1/php.exe')
       })
 
-      it('queries and translates WSL distro paths to Windows UNC paths', () => {
+      it('queries and translates WSL distro paths to Windows UNC paths', async () => {
         vi.mocked(execSync).mockImplementation((cmd: any) => {
           if (cmd === 'where php') throw new Error('not found')
           if (cmd.startsWith('wsl -l -q')) {
@@ -255,8 +376,29 @@ describe('Settings Management (settings.ts)', () => {
 
         vi.mocked(fs.existsSync).mockReturnValue(false)
 
-        const paths = detectPhpPaths()
+        const paths = await detectPhpPaths()
         expect(paths).toContain('\\\\wsl.localhost\\Ubuntu\\usr\\bin\\php')
+      })
+
+      it('detects user-space WSL PHP shims (such as Lerd) when which php fails', async () => {
+        vi.mocked(execSync).mockImplementation((cmd: any) => {
+          if (cmd === 'where php') throw new Error('not found')
+          if (cmd.startsWith('wsl -l -q')) {
+            return Buffer.from('U\u0000b\u0000u\u0000n\u0000t\u0000u\u0000\n\u0000', 'utf8')
+          }
+          if (cmd.includes('which php')) {
+            throw new Error('php not found')
+          }
+          if (cmd.includes('lerd/bin/php')) {
+            return '/home/david/.local/share/lerd/bin/php\n'
+          }
+          return ''
+        })
+
+        vi.mocked(fs.existsSync).mockReturnValue(false)
+
+        const paths = await detectPhpPaths()
+        expect(paths).toContain('\\\\wsl.localhost\\Ubuntu\\home\\david\\.local\\share\\lerd\\bin\\php')
       })
     })
 
@@ -265,7 +407,7 @@ describe('Settings Management (settings.ts)', () => {
         vi.mocked(isWindows).mockReturnValue(false)
       })
 
-      it('finds PHP in system PATH using which command', () => {
+      it('finds PHP in system PATH using which command', async () => {
         vi.mocked(execSync).mockImplementation((cmd: any) => {
           if (cmd === 'which -a php') {
             return '/usr/local/bin/php\n'
@@ -277,11 +419,11 @@ describe('Settings Management (settings.ts)', () => {
           return p === '/usr/local/bin/php'
         })
 
-        const paths = detectPhpPaths()
+        const paths = await detectPhpPaths()
         expect(paths).toContain('/usr/local/bin/php')
       })
 
-      it('scans common Linux and macOS homebrew paths', () => {
+      it('scans common Linux and macOS homebrew paths', async () => {
         vi.mocked(execSync).mockImplementation(() => {
           throw new Error('not found')
         })
@@ -290,7 +432,7 @@ describe('Settings Management (settings.ts)', () => {
           return p === '/usr/bin/php' || p === '/opt/homebrew/bin/php'
         })
 
-        const paths = detectPhpPaths()
+        const paths = await detectPhpPaths()
         expect(paths).toContain('/usr/bin/php')
         expect(paths).toContain('/opt/homebrew/bin/php')
       })

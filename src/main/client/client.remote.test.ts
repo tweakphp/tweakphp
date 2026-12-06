@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { RemoteClient } from './client.remote'
 import { app } from 'electron'
+import { createHash } from 'crypto'
+import { readFileSync } from 'fs'
+import path from 'path'
 
 // Mock electron
 vi.mock('electron', () => ({
@@ -46,6 +49,48 @@ describe('RemoteClient Shared Logic', () => {
     vi.clearAllMocks()
     mockSettings.queryLog = false
     mockSettings.outputMode = 'output'
+  })
+
+  it('uploads and verifies the versioned client before using it', async () => {
+    const oldPackaged = app.isPackaged
+    const oldResources = Object.getOwnPropertyDescriptor(process, 'resourcesPath')
+    ;(app as any).isPackaged = true
+    Object.defineProperty(process, 'resourcesPath', { configurable: true, value: process.cwd() })
+    try {
+      const client = new TestRemoteClient({ php: '8.4', client_path: '/old.phar' })
+      const hash = createHash('sha256')
+        .update(readFileSync(path.join(process.cwd(), 'public/client-8.4.phar')))
+        .digest('hex')
+      client.mockExec.mockImplementation(async (command: string) =>
+        command.includes('hash_file') && command.includes('.tmp') ? hash : ''
+      )
+      await (client as any).provisionStreamingClient()
+      expect(client.uploadedFiles).toHaveLength(1)
+      expect(client.connection.client_path).toContain(hash)
+      expect(client.mockExec.mock.calls.some(([cmd]) => cmd.startsWith("'mv'"))).toBe(true)
+    } finally {
+      ;(app as any).isPackaged = oldPackaged
+      if (oldResources) Object.defineProperty(process, 'resourcesPath', oldResources)
+      else delete (process as any).resourcesPath
+    }
+  })
+
+  it('does not install a client whose uploaded checksum differs', async () => {
+    const oldPackaged = app.isPackaged
+    const oldResources = Object.getOwnPropertyDescriptor(process, 'resourcesPath')
+    ;(app as any).isPackaged = true
+    Object.defineProperty(process, 'resourcesPath', { configurable: true, value: process.cwd() })
+    try {
+      const client = new TestRemoteClient({ php: '8.4', client_path: '/old.phar' })
+      client.mockExec.mockResolvedValue('incorrect')
+      await expect((client as any).provisionStreamingClient()).rejects.toThrow('checksum mismatch')
+      expect(client.connection.client_path).toBe('/old.phar')
+      expect(client.mockExec.mock.calls.some(([cmd]) => cmd.startsWith("'mv'"))).toBe(false)
+    } finally {
+      ;(app as any).isPackaged = oldPackaged
+      if (oldResources) Object.defineProperty(process, 'resourcesPath', oldResources)
+      else delete (process as any).resourcesPath
+    }
   })
 
   it('setup throws error if remote PHP version is < 7.4', async () => {

@@ -1,10 +1,11 @@
 <script setup lang="ts">
   import { computed, reactive, ref, watch } from 'vue'
   import {
-    PlusIcon,
+    ArrowPathIcon,
     ChevronDownIcon,
     FolderIcon,
     FolderOpenIcon,
+    PlusIcon,
     ServerIcon,
     StarIcon,
   } from '@heroicons/vue/24/outline'
@@ -17,6 +18,7 @@
   import { useFoldersStore } from '../stores/folders'
   import { useSectionsStore } from '../stores/sections'
   import { useSettingsStore } from '../stores/settings'
+  import { useExecuteStore } from '../stores/execute'
   import SecondaryButton from './SecondaryButton.vue'
   import router from '../router'
   import events from '../events'
@@ -38,6 +40,7 @@
   const sectionsStore = useSectionsStore()
   const settingsStore = useSettingsStore()
   const connectionsStore = useConnectionsStore()
+  const executeStore = useExecuteStore()
 
   // Colored icon shown on remote-only project tiles, using the color of the
   // connection the project is bound to (ssh/kubectl; docker has no color)
@@ -349,6 +352,11 @@
                     @mousedown.middle="requestArchiveTab(tab.id)"
                   >
                     <span class="flex items-center text-sm truncate block min-w-0 flex-1">
+                      <ArrowPathIcon
+                        v-if="executeStore.isExecuting(tab.id)"
+                        v-tippy="{ content: 'Executing…', placement: 'top' }"
+                        class="size-3 mr-2 shrink-0 text-primary-500 animate-spin"
+                      />
                       <template v-if="isRemoteOnly(tab)">
                         <DockerIcon v-if="tab.execution === 'docker'" class="w-3.5 h-3.5 mr-2 shrink-0" />
                         <KubectlIcon
@@ -438,7 +446,7 @@
                   <button
                     type="button"
                     data-folder-handle
-                    class="group flex items-center w-full h-6 px-2 rounded-lg text-left cursor-pointer select-none text-sm transition-all"
+                    class="group flex items-center w-full h-8 px-2 rounded-lg text-left cursor-pointer select-none text-sm transition-all"
                     :class="{ 'bg-primary-500/10': isFolderHeaderHovered(folder.id) && !isDraggingAny }"
                     :style="{
                       color: settingsStore.colors.foreground,
@@ -516,6 +524,11 @@
                               @mousedown.middle="requestArchiveTab(tab.id)"
                             >
                               <span class="flex items-center text-sm truncate block min-w-0 flex-1">
+                                <ArrowPathIcon
+                                  v-if="executeStore.isExecuting(tab.id)"
+                                  v-tippy="{ content: 'Executing…', placement: 'top' }"
+                                  class="size-3 mr-2 shrink-0 text-primary-500 animate-spin"
+                                />
                                 <template v-if="isRemoteOnly(tab)">
                                   <DockerIcon v-if="tab.execution === 'docker'" class="w-3.5 h-3.5 mr-2 shrink-0" />
                                   <KubectlIcon
@@ -523,11 +536,7 @@
                                     class="w-3.5 h-3.5 mr-2 shrink-0"
                                     :class="remoteColorClass(tab)"
                                   />
-                                  <ServerIcon
-                                    v-else
-                                    class="w-3.5 h-3.5 mr-2 shrink-0"
-                                    :class="remoteColorClass(tab)"
-                                  ></ServerIcon>
+                                  <ServerIcon v-else class="w-3.5 h-3.5 mr-2 shrink-0" :class="remoteColorClass(tab)" />
                                 </template>
                                 <span
                                   v-if="tab.color || tab.tag"
@@ -626,6 +635,11 @@
                     :dragging="isDraggingAny"
                   >
                     <span class="flex items-center text-sm truncate block min-w-0 flex-1">
+                      <ArrowPathIcon
+                        v-if="executeStore.isExecuting(tab.id)"
+                        v-tippy="{ content: 'Executing…', placement: 'top' }"
+                        class="size-3 mr-2 shrink-0 text-primary-500 animate-spin"
+                      />
                       <template v-if="isRemoteOnly(tab)">
                         <DockerIcon v-if="tab.execution === 'docker'" class="w-3.5 h-3.5 mr-2 shrink-0" />
                         <KubectlIcon
