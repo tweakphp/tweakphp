@@ -57,7 +57,7 @@ describe('phpantomAssetName', () => {
 
 describe('phpantomReleaseAssetUrl', () => {
   it('points at the pinned release tag', () => {
-    expect(PHPANTOM_VERSION).toBe('0.11.1')
+    expect(PHPANTOM_VERSION).toBe('1.1.0')
 
     expect(phpantomReleaseAssetUrl('linux', 'x64')).toBe(
       `https://github.com/PHPantom-dev/phpantom_lsp/releases/download/${PHPANTOM_VERSION}/phpantom_lsp-x86_64-unknown-linux-gnu.tar.gz`

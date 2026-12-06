@@ -2,7 +2,7 @@
 // Written in plain ESM JavaScript (not TypeScript) so scripts/update-phpantom.js
 // can import it directly from Node, and unit tested in phpantom-config.test.ts.
 // Version is pinned here in exactly one place.
-export const PHPANTOM_VERSION = '0.11.1'
+export const PHPANTOM_VERSION = '1.1.0'
 
 export const PHPANTOM_RELEASE_BASE_URL = 'https://github.com/PHPantom-dev/phpantom_lsp/releases/download'
 
