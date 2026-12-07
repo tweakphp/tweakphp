@@ -76,5 +76,6 @@ describe('SSHConnectForm', () => {
 
     expect(invoke).toHaveBeenLastCalledWith('source.pickFile', { defaultPath: 'C:\\keys\\ed25519-v3.ppk' })
     expect((wrapper.get('#key').element as HTMLInputElement).value).toBe('C:\\keys\\ed25519-v3.ppk')
+    expect(wrapper.get('[role="status"]').text()).toContain('OpenSSH, PEM, and PuTTY (.ppk) keys are supported')
   })
 })

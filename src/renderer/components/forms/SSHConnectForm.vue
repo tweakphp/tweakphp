@@ -1,7 +1,8 @@
 <script setup lang="ts">
   import TextInput from '../TextInput.vue'
   import SecondaryButton from '../SecondaryButton.vue'
-  import { FolderOpenIcon } from '@heroicons/vue/24/outline'
+  import { FolderOpenIcon, InformationCircleIcon } from '@heroicons/vue/24/outline'
+  import Divider from '../Divider.vue'
   import { computed, onBeforeUnmount, onMounted, Ref, ref } from 'vue'
   import SelectInput from '../SelectInput.vue'
   import { useSSHStore } from '../../stores/ssh'
@@ -154,31 +155,34 @@
       <FormField v-if="form.auth_type === 'key'" label="Passphrase" divider>
         <TextInput class="w-full" id="passphrase" type="password" v-model="form.passphrase" />
       </FormField>
-      <FormField
-        v-if="form.auth_type === 'key'"
-        label="Private Key Path"
-        description="OpenSSH, PEM, and PuTTY (.ppk) keys are supported"
-        align="start"
-        label-class="pt-1"
-        divider
-      >
-        <div class="flex items-center gap-2">
-          <TextInput
-            class="min-w-0 flex-1"
-            id="key"
-            v-model="form.privateKey"
-            :placeholder="platform === 'darwin' ? '/Users/username/.ssh/id_rsa' : '/home/username/.ssh/id_rsa'"
-          />
-          <SecondaryButton
-            class="!h-[29px] !w-[29px] !min-w-0 !px-0 shrink-0"
-            v-tippy="'Browse private key file'"
-            aria-label="Browse private key file"
-            @click="browsePrivateKey"
-          >
-            <FolderOpenIcon class="size-4" />
-          </SecondaryButton>
+      <template v-if="form.auth_type === 'key'">
+        <FormField label="Private Key Path">
+          <div class="flex items-center gap-2">
+            <TextInput
+              class="min-w-0 flex-1"
+              id="key"
+              v-model="form.privateKey"
+              :placeholder="platform === 'darwin' ? '/Users/username/.ssh/id_rsa' : '/home/username/.ssh/id_rsa'"
+            />
+            <SecondaryButton
+              class="!h-[29px] !w-[29px] !min-w-0 !px-0 shrink-0"
+              v-tippy="'Browse private key file'"
+              aria-label="Browse private key file"
+              @click="browsePrivateKey"
+            >
+              <FolderOpenIcon class="size-4" />
+            </SecondaryButton>
+          </div>
+        </FormField>
+        <div
+          role="status"
+          class="flex items-center gap-2.5 rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs leading-relaxed"
+        >
+          <InformationCircleIcon class="size-4 shrink-0 text-sky-400" />
+          <span class="opacity-90">OpenSSH, PEM, and PuTTY (.ppk) keys are supported</span>
         </div>
-      </FormField>
+        <Divider />
+      </template>
       <FormField label="Working Directory" divider>
         <TextInput class="w-full" id="path" v-model="form.path" placeholder="/var/www" />
       </FormField>
