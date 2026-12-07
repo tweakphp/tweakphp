@@ -38,6 +38,7 @@ export class SSH {
   private conn: Client
   private isConnected: boolean
   private authPrepared: boolean
+  private activeStream: any | undefined
 
   constructor(connectionConfig: ConnectionConfig) {
     this.connectionConfig = connectionConfig
@@ -53,6 +54,7 @@ export class SSH {
     this.conn = new Client()
     this.isConnected = false
     this.authPrepared = false
+    this.activeStream = undefined
   }
 
   private async prepareAuth(): Promise<void> {
@@ -136,6 +138,12 @@ export class SSH {
         if (error) {
           return reject(error)
         }
+        this.activeStream = stream
+        const clearActiveStream = () => {
+          if (this.activeStream === stream) {
+            this.activeStream = undefined
+          }
+        }
         const timer = timeout
           ? setTimeout(() => {
               stream.close()
@@ -144,6 +152,7 @@ export class SSH {
           : undefined
         stream
           .on('close', () => {
+            clearActiveStream()
             if (timer) clearTimeout(timer)
             resolve()
           })
@@ -151,11 +160,24 @@ export class SSH {
             onData(data.toString())
           })
           .on('error', (err: any) => {
+            clearActiveStream()
             if (timer) clearTimeout(timer)
             reject(err)
           })
       })
     })
+  }
+
+  hasActiveStream(): boolean {
+    return this.activeStream !== undefined
+  }
+
+  interrupt(): void {
+    const stream = this.activeStream
+    this.activeStream = undefined
+    try {
+      stream?.close?.()
+    } catch {}
   }
 
   async uploadFile(localPath: string, remotePath: string): Promise<void> {
