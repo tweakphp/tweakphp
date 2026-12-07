@@ -11,6 +11,8 @@ body:
         ## 🐛 Bug Report
         Please fill out the form below carefully. Fields marked with * are required.
 
+        > **Contributing a fix?** Please branch from and open any Pull Request against **`develop`**, not `main`.
+
   - type: input
     id: summary
     attributes:
