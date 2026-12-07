@@ -91,7 +91,7 @@
     }"
   >
     <div
-      v-for="item in visibleResults(
+      v-for="(item, index) in visibleResults(
         props.output.filter(
           item =>
             (item.output && item.output !== '') ||
@@ -101,7 +101,7 @@
         ),
         outputFilter
       )"
-      :key="`stack-${item.line}`"
+      :key="`stack-${index}`"
       class="w-full rounded-md relative p-3 border"
       :style="{
         backgroundColor: settingsStore.colors.backgroundLight,
@@ -109,7 +109,10 @@
         color: settingsStore.colors.foreground,
       }"
     >
-      <div class="absolute top-0 right-0 px-2 py-1 bg-opacity-50 text-xs bg-black/10 rounded-tr-md" :style="{}">
+      <div
+        v-if="item.line > 0"
+        class="absolute top-0 right-0 px-2 py-1 bg-opacity-50 text-xs bg-black/10 rounded-tr-md"
+      >
         Line {{ item.line }}
       </div>
       <div :id="`dump-${item.line}`" class="text-sm">

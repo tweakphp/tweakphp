@@ -1,7 +1,8 @@
 <script setup lang="ts">
   import { useSettingsStore } from '../../stores/settings'
-  import { useTabsStore } from '../../stores/tabs'
+  import { useTabsStore, isRemoteOnly } from '../../stores/tabs'
   import { useFoldersStore } from '../../stores/folders'
+  import { useHistoryStore } from '../../stores/history'
   import {
     ContextMenuContent,
     ContextMenuItem,
@@ -26,6 +27,7 @@
     CheckIcon,
     DocumentDuplicateIcon,
     FolderIcon,
+    FolderOpenIcon,
     FolderPlusIcon,
     StarIcon,
     SwatchIcon,
@@ -33,10 +35,12 @@
   } from '@heroicons/vue/24/outline'
   import NewFolderModal from '@/components/modals/NewFolderModal.vue'
   import PromptModal from '@/components/modals/PromptModal.vue'
+  import ChangePathModal from '@/components/modals/ChangePathModal.vue'
 
   const settingsStore = useSettingsStore()
   const tabsStore = useTabsStore()
   const foldersStore = useFoldersStore()
+  const historyStore = useHistoryStore()
 
   const COLORS = [
     'slate',
@@ -71,15 +75,50 @@
     return pathParts[pathParts.length - 1] || null
   })
 
+  const openingModal = ref(false)
+
+  function onContextMenuOpenChange(open: boolean) {
+    if (open) openingModal.value = false
+  }
+
+  function onContextCloseAutoFocus(event: Event) {
+    if (openingModal.value) {
+      event.preventDefault()
+      openingModal.value = false
+    }
+  }
+
   function openModalChangeName() {
+    openingModal.value = true
     changeNameProject.value.openModal()
   }
 
+  const changePathProject = ref()
+
+  function openModalChangePath() {
+    if (isRemoteOnly(props.tab)) {
+      return
+    }
+    changePathProject.value?.openModal()
+  }
+
+  function changePath(path: string) {
+    if (isRemoteOnly(props.tab)) {
+      return
+    }
+    tabsStore.updateTabPath(props.tab.id, path)
+    historyStore.addHistory({ path })
+  }
+
   function goToFolder() {
+    if (isRemoteOnly(props.tab)) {
+      return
+    }
     window.ipcRenderer.send('source.openPath', props.tab.path)
   }
 
   function archiveTab() {
+    openingModal.value = true
     events.dispatchEvent(new CustomEvent('tab.archive.request', { detail: props.tab.id }))
   }
 
@@ -102,6 +141,7 @@
   const customTagModal = ref()
 
   function openCustomTagModal() {
+    openingModal.value = true
     customTagModal.value?.openModal()
   }
 
@@ -112,6 +152,7 @@
   const newFolderModal = ref()
 
   function openNewFolderModal() {
+    openingModal.value = true
     newFolderModal.value?.openModal()
   }
 
@@ -122,6 +163,7 @@
   }
 
   const hoverChangeName = ref(false)
+  const hoverChangePath = ref(false)
   const hoverGoToFolder = ref(false)
   const hoverArchiveTab = ref(false)
   const hoverPin = ref(false)
@@ -131,7 +173,7 @@
 </script>
 
 <template>
-  <ContextMenuRoot>
+  <ContextMenuRoot @update:open="onContextMenuOpenChange">
     <ContextMenuTrigger as-child>
       <slot />
     </ContextMenuTrigger>
@@ -145,6 +187,7 @@
           borderColor: settingsStore.colors.border,
         }"
         :side-offset="5"
+        @close-auto-focus="onContextCloseAutoFocus"
       >
         <ContextMenuItem
           value="Change Name"
@@ -160,6 +203,23 @@
           <div class="flex items-center justify-start gap-1">
             <PencilIcon class="w-3 h-3 shrink-0" />
             <span>Change name</span>
+          </div>
+        </ContextMenuItem>
+        <ContextMenuItem
+          v-if="!isRemoteOnly(props.tab)"
+          value="Change Path"
+          @click="openModalChangePath"
+          @mouseover="hoverChangePath = true"
+          @mouseleave="hoverChangePath = false"
+          :class="['group flex w-full items-center rounded-md py-1 px-2 text-xs min-w-[100px] truncate cursor-pointer']"
+          :style="{
+            color: settingsStore.colors.foreground,
+            backgroundColor: hoverChangePath ? settingsStore.colors.background : settingsStore.colors.backgroundLight,
+          }"
+        >
+          <div class="flex items-center justify-start gap-1">
+            <FolderOpenIcon class="w-3 h-3 shrink-0" />
+            <span>Change path</span>
           </div>
         </ContextMenuItem>
         <ContextMenuItem
@@ -418,6 +478,7 @@
           </div>
         </ContextMenuItem>
         <ContextMenuItem
+          v-if="!isRemoteOnly(props.tab)"
           value="Go to folder"
           @click="goToFolder"
           @mouseover="hoverGoToFolder = true"
@@ -456,6 +517,7 @@
     </ContextMenuPortal>
   </ContextMenuRoot>
   <RenameTabModal ref="changeNameProject" :tab="tab" />
+  <ChangePathModal v-if="!isRemoteOnly(props.tab)" ref="changePathProject" :tab="tab" @confirm="changePath" />
   <NewFolderModal ref="newFolderModal" @created="onFolderCreated" />
   <PromptModal
     ref="customTagModal"

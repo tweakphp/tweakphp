@@ -9,10 +9,12 @@
     defineProps<{
       id?: number
       title?: string
+      bindToCurrentTab?: boolean
     }>(),
     {
       id: undefined,
       title: '',
+      bindToCurrentTab: true,
     }
   )
 
@@ -34,7 +36,7 @@
 
 <template>
   <Modal ref="modal" :title="modalTitle" :size="ModalSize.LG">
-    <KubectlConnectForm ref="form" :id="props.id" @done="closeModal()" />
+    <KubectlConnectForm ref="form" :id="props.id" :bind-to-current-tab="props.bindToCurrentTab" @done="closeModal()" />
     <template #actions>
       <div class="flex justify-end gap-2">
         <PrimaryButton @click="form?.save()"> Save </PrimaryButton>
