@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFile, spawn } from 'child_process'
 import { app } from 'electron'
 import { EventEmitter } from 'events'
+import { createHash } from 'crypto'
+import { readFileSync } from 'fs'
+import path from 'path'
 import DockerClient from './docker'
 
 vi.mock('../utils/ssh', () => ({
@@ -11,6 +14,7 @@ vi.mock('../utils/ssh', () => ({
     exec = vi.fn()
     execStream = vi.fn()
     uploadFile = vi.fn()
+    interrupt = vi.fn()
   },
 }))
 
@@ -53,6 +57,7 @@ const createChildProcess = () => {
 describe('DockerClient', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.spyOn(DockerClient.prototype as any, 'provisionStreamingClient').mockResolvedValue(undefined)
     mockSettings.queryLog = false
     mockSettings.outputMode = 'output'
     ;(app as any).isPackaged = false
@@ -60,6 +65,24 @@ describe('DockerClient', () => {
       configurable: true,
       value: '/app/resources',
     })
+  })
+
+  it('verifies a newly copied client before publishing its hash path', async () => {
+    ;(DockerClient.prototype as any).provisionStreamingClient.mockRestore()
+    ;(app as any).isPackaged = true
+    Object.defineProperty(process, 'resourcesPath', { configurable: true, value: process.cwd() })
+    const client = new DockerClient({ type: 'docker', container_name: 'my-container', php_version: '8.4' } as any)
+    const hash = createHash('sha256')
+      .update(readFileSync(path.join(process.cwd(), 'public/client-8.4.phar')))
+      .digest('hex')
+    const run = vi.spyOn(client as any, 'runLocalDocker').mockImplementation(async (args: string[]) => {
+      if (args.includes('-r') && args.some(arg => arg.endsWith('.tmp'))) return hash
+      return ''
+    })
+    await (client as any).provisionStreamingClient()
+    expect(client.connection.client_path).toContain(hash)
+    expect(run.mock.calls.some(([args]) => args.includes('cp'))).toBe(true)
+    expect(run.mock.calls.some(([args]) => args.includes('mv'))).toBe(true)
   })
 
   it('connects through SSH when the connection has SSH settings', async () => {
@@ -252,6 +275,7 @@ describe('DockerClient', () => {
         'execute-stream',
         expect.any(String),
         '--query-log=false',
+        `--tweakphp-run=${client.executionToken}`,
       ],
       { shell: false, windowsHide: true }
     )
@@ -384,5 +408,123 @@ describe('DockerClient', () => {
     const client = new DockerClient({ type: 'docker', container_name: 'my-container' } as any)
 
     await expect(client.setup()).rejects.toThrow('PHP version must be 7.4 or higher')
+  })
+
+  it('stops a remote PHP process by pid inside the container after verifying the client', async () => {
+    mockExecFile(() => '')
+    const client = new DockerClient({
+      type: 'docker',
+      container_name: 'my-container',
+      php_path: '/usr/bin/php',
+      client_path: '/tmp/client.phar',
+      working_directory: '/var/www',
+      user: 'sail',
+    } as any)
+
+    await client.stop(4321)
+
+    expect(execFile).toHaveBeenCalledWith(
+      'docker',
+      [
+        'exec',
+        '-u',
+        'sail',
+        'my-container',
+        'sh',
+        '-c',
+        expect.stringContaining(`grep -q -- '--tweakphp-run=${client.executionToken}' /proc/4321/cmdline`),
+      ],
+      expect.objectContaining({ shell: false, timeout: 5_000 }),
+      expect.any(Function)
+    )
+    const script = (execFile as any).mock.calls.at(-1)[1][6] as string
+    expect(script).toContain('kill -TERM 4321')
+  })
+
+  it('escalates the container stop with SIGKILL when requested', async () => {
+    mockExecFile(() => '')
+    const client = new DockerClient({
+      type: 'docker',
+      container_name: 'my-container',
+      php_path: '/usr/bin/php',
+      client_path: '/tmp/client.phar',
+      working_directory: '/var/www',
+    } as any)
+
+    await client.stop(4321, 'KILL')
+
+    const script = (execFile as any).mock.calls.at(-1)[1][4] as string
+    expect(script).toContain('kill -KILL 4321')
+  })
+
+  it('stops a remote PHP process through SSH when configured', async () => {
+    const client = new DockerClient({
+      type: 'docker',
+      container_name: 'my-container',
+      php_path: '/usr/bin/php',
+      client_path: '/tmp/client.phar',
+      working_directory: '/var/www',
+      ssh: { host: 'docker-host-stop' },
+    } as any)
+    const sshInstance = (client as any).ssh
+    sshInstance.exec.mockResolvedValue('')
+
+    await client.stop(4321)
+
+    expect(sshInstance.exec).toHaveBeenCalledWith(expect.stringContaining('/proc/4321/cmdline'), 5_000)
+    expect(sshInstance.exec).toHaveBeenCalledWith(expect.stringContaining('kill -TERM 4321'), 5_000)
+    expect(sshInstance.interrupt).not.toHaveBeenCalled()
+  })
+
+  it('interrupts the ssh stream when stopping without a pid', async () => {
+    const client = new DockerClient({
+      type: 'docker',
+      container_name: 'my-container',
+      ssh: { host: 'docker-host-stop-no-pid' },
+    } as any)
+    const sshInstance = (client as any).ssh
+
+    await client.stop()
+
+    expect(sshInstance.interrupt).toHaveBeenCalledOnce()
+  })
+
+  it('falls back to interrupting the ssh stream when the remote kill fails', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const client = new DockerClient({
+      type: 'docker',
+      container_name: 'my-container',
+      ssh: { host: 'docker-host-stop-fail' },
+    } as any)
+    const sshInstance = (client as any).ssh
+    sshInstance.exec.mockRejectedValue(new Error('connection lost'))
+
+    await client.stop(4321)
+
+    expect(sshInstance.interrupt).toHaveBeenCalledOnce()
+    consoleError.mockRestore()
+  })
+
+  it('forwards the spawned child process to the onChild callback', async () => {
+    const child = createChildProcess()
+    vi.mocked(spawn).mockReturnValue(child)
+    const children: any[] = []
+    const client = new DockerClient({
+      type: 'docker',
+      container_name: 'my-container',
+      php_path: '/usr/bin/php',
+      client_path: '/tmp/client.phar',
+      working_directory: '/var/www',
+    } as any)
+
+    const streaming = client.executeStreaming('echo "test";', undefined, undefined, (spawned: any) =>
+      children.push(spawned)
+    )
+    await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce())
+    child.emit('close', 0, null)
+
+    await streaming
+
+    expect(children).toEqual([child])
   })
 })
