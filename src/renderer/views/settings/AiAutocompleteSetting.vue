@@ -5,7 +5,8 @@
   import SelectInput from '../../components/SelectInput.vue'
   import TextInput from '../../components/TextInput.vue'
   import { useOpenRouter } from '../../composables/useOpenrouter'
-  import { ref, onMounted, computed } from 'vue'
+  import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
+  import type { CopilotStatus } from '../../../types/copilot.type'
   import SwitchInput from '@/components/SwitchInput.vue'
   import TextareaInput from '@/components/TextareaInput.vue'
   import {
@@ -45,17 +46,30 @@
 
   const { models, loading, error, fetchModels } = useOpenRouter()
 
-  const copilotStatus = ref<{ signedIn: boolean }>({ signedIn: false })
+  const copilotStatus = ref<CopilotStatus>({
+    signedIn: false,
+    user: null,
+    kind: 'Inactive',
+    busy: false,
+    message: null,
+  })
+  const copilotLoadingStatus = ref(false)
   const copilotSigningIn = ref(false)
   const copilotUserCode = ref<string | null>(null)
   const copilotVerificationUri = ref<string | null>(null)
   const copilotError = ref<string | null>(null)
+  let unsubscribeSignInCode: (() => void) | null = null
+  let unsubscribeStatusChanged: (() => void) | null = null
 
   const isCopilotProvider = computed(() => settingsStore.settings.aiProvider === 'copilot')
 
   const refreshCopilotStatus = async () => {
-    if (window.copilotApi) {
+    if (!window.copilotApi) return
+    copilotLoadingStatus.value = true
+    try {
       copilotStatus.value = await window.copilotApi.status()
+    } finally {
+      copilotLoadingStatus.value = false
     }
   }
 
@@ -64,13 +78,18 @@
     copilotSigningIn.value = true
     copilotError.value = null
     copilotUserCode.value = null
-    const result = await window.copilotApi.signIn()
-    copilotSigningIn.value = false
-    if (result.success) {
-      copilotUserCode.value = null
-      await refreshCopilotStatus()
-    } else {
-      copilotError.value = result.error
+    try {
+      const result = await window.copilotApi.signIn()
+      if (result.success) {
+        copilotUserCode.value = null
+        await refreshCopilotStatus()
+      } else {
+        copilotError.value = result.error
+      }
+    } catch (err: any) {
+      copilotError.value = err?.message || 'GitHub Copilot sign-in failed.'
+    } finally {
+      copilotSigningIn.value = false
     }
   }
 
@@ -89,10 +108,16 @@
       refreshCopilotStatus()
     }
 
-    window.copilotApi?.onSignInCode(data => {
-      copilotUserCode.value = data.userCode
-      copilotVerificationUri.value = data.verificationUri
-    })
+    unsubscribeSignInCode =
+      window.copilotApi?.onSignInCode(data => {
+        copilotUserCode.value = data.userCode
+        copilotVerificationUri.value = data.verificationUri
+      }) ?? null
+
+    unsubscribeStatusChanged =
+      window.copilotApi?.onStatusChanged(status => {
+        copilotStatus.value = status
+      }) ?? null
 
     if (!settingsStore.settings.aiPromptTemplateGenerateCodeFromComment) {
       settingsStore.settings.aiPromptTemplateGenerateCodeFromComment = DEFAULT_PROMPT_GENERATE_CODE_FROM_COMMENT
@@ -107,9 +132,15 @@
     }
   })
 
+  onBeforeUnmount(() => {
+    unsubscribeSignInCode?.()
+    unsubscribeStatusChanged?.()
+  })
+
   const onProviderChange = () => {
     if (settingsStore.settings.aiProvider === 'openrouter') {
       fetchModels()
+      window.copilotApi?.stop?.()
     }
 
     if (settingsStore.settings.aiProvider === 'copilot') {
@@ -117,6 +148,15 @@
       refreshCopilotStatus()
     }
 
+    saveSettings()
+  }
+
+  const onToggleAiStatus = (enabled: boolean) => {
+    if (!enabled) {
+      window.copilotApi?.stop?.()
+    } else if (settingsStore.settings.aiProvider === 'copilot') {
+      refreshCopilotStatus()
+    }
     saveSettings()
   }
 
@@ -162,7 +202,11 @@
       description="Enable AI-powered code completion and generation in the editor."
       :divider="settingsStore.settings.aiStatus"
     >
-      <SwitchInput id="ai-status" v-model="settingsStore.settings.aiStatus" @update:model-value="saveSettings()">
+      <SwitchInput
+        id="ai-status"
+        v-model="settingsStore.settings.aiStatus"
+        @update:model-value="onToggleAiStatus($event)"
+      >
       </SwitchInput>
     </FormField>
 
@@ -216,13 +260,23 @@
         <Divider class="mt-3" />
         <FormField class="mt-3" label="Status">
           <div class="text-sm">
-            <span v-if="copilotStatus.signedIn" class="text-green-500">Signed in</span>
+            <span v-if="copilotLoadingStatus" class="opacity-70">Checking...</span>
+            <span v-else-if="copilotStatus.signedIn" class="text-green-500">
+              Signed in<template v-if="copilotStatus.user"> as {{ copilotStatus.user }}</template>
+            </span>
             <span v-else class="opacity-70">Not signed in</span>
           </div>
         </FormField>
+        <p
+          v-if="copilotStatus.message && (copilotStatus.kind === 'Error' || copilotStatus.kind === 'Warning')"
+          class="text-xs text-red-500 mt-1"
+        >
+          {{ copilotStatus.message }}
+        </p>
         <div v-if="!copilotStatus.signedIn" class="mt-3">
           <p class="text-xs opacity-70">
-            Sign in with your GitHub account. An active GitHub Copilot subscription is required.
+            Sign in with your GitHub account via the official GitHub Copilot Language Server. A GitHub Copilot plan
+            (Free, Pro, Business, or Enterprise) is required.
           </p>
           <div v-if="copilotSigningIn && copilotUserCode" class="mt-3 border rounded-md p-4 text-center">
             <p class="text-xs opacity-70">Waiting for authorization. Enter this code on GitHub:</p>

@@ -82,4 +82,63 @@ describe('AiAutocompleteSetting', () => {
 
     wrapper.unmount()
   })
+
+  it('shows GitHub Copilot status and device-flow UI and hides API key and prompts when copilot is selected', async () => {
+    let onCodeCb: ((data: { userCode: string; verificationUri: string }) => void) | null = null
+    const mockCopilotApi = {
+      status: vi.fn().mockResolvedValue({
+        signedIn: false,
+        user: null,
+        kind: 'Error',
+        busy: false,
+        message: null,
+      }),
+      signIn: vi.fn().mockImplementation(async () => {
+        onCodeCb?.({ userCode: 'WXYZ-5678', verificationUri: 'https://github.com/login/device' })
+        mockCopilotApi.status.mockResolvedValue({
+          signedIn: true,
+          user: 'octocat',
+          kind: 'Normal',
+          busy: false,
+          message: null,
+        })
+        return { success: true, user: 'octocat', error: null }
+      }),
+      signOut: vi.fn().mockResolvedValue({ success: true }),
+      stop: vi.fn().mockResolvedValue({ success: true }),
+      onSignInCode: vi.fn(cb => {
+        onCodeCb = cb
+        return vi.fn()
+      }),
+      onStatusChanged: vi.fn(() => vi.fn()),
+    }
+    ;(window as any).copilotApi = mockCopilotApi
+
+    mockSettingsStore.settings.aiStatus = true
+    mockSettingsStore.settings.aiProvider = 'copilot'
+
+    const wrapper = mount(AiAutocompleteSetting)
+    await nextTick()
+    await nextTick()
+
+    expect(wrapper.find('#api-key').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Customization prompt')
+    expect(wrapper.text()).toContain('Not signed in')
+
+    const signInButton = wrapper.findAll('button').find(b => b.text().includes('Sign in with GitHub'))
+    expect(signInButton).toBeTruthy()
+    await signInButton!.trigger('click')
+    await nextTick()
+
+    expect(mockCopilotApi.signIn).toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Signed in as octocat')
+
+    const signOutButton = wrapper.findAll('button').find(b => b.text().includes('Sign out'))
+    expect(signOutButton).toBeTruthy()
+    await signOutButton!.trigger('click')
+    expect(mockCopilotApi.signOut).toHaveBeenCalled()
+
+    delete (window as any).copilotApi
+    wrapper.unmount()
+  })
 })

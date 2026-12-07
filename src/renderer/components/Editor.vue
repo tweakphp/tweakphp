@@ -22,6 +22,7 @@
   import events from '../events'
   import { normalizedSnippetLength } from '../utils/snippet-insertion'
   import { buildLanguageServerInitializationOptions, isWslWorkspacePath } from '../utils/language-server'
+  import { registerCopilotCompletion } from '../utils/copilot-completion'
 
   const settingsStore = useSettingsStore()
   const lspStore = useLspStore()
@@ -84,6 +85,7 @@
   let clientStarting = false
   let editor: monaco.editor.IStandaloneCodeEditor | null = null
   let editorModel: monaco.editor.ITextModel | null = null
+  let aiCompletionHandle: { dispose: () => void } | null = null
   let connectionInterval: ReturnType<typeof setInterval> | null = null
   let connectionPending = false
   let disposed = false
@@ -124,6 +126,53 @@
   if (props.language === 'output') {
     installOutputLanguage()
   }
+
+  const disposeAiCompletion = () => {
+    aiCompletionHandle?.dispose()
+    aiCompletionHandle = null
+  }
+
+  const setupAiCompletion = () => {
+    disposeAiCompletion()
+    errorAiCompletion.value = null
+    if (!props.withAiCompletion || !settingsStore.settings.aiStatus || !editor || !editorModel) {
+      return
+    }
+
+    if (settingsStore.settings.aiProvider === 'copilot') {
+      if (!window.copilotApi) return
+      aiCompletionHandle = registerCopilotCompletion({
+        monaco,
+        editor,
+        model: editorModel,
+        copilotApi: window.copilotApi,
+        workspacePath: props.path,
+        isWslPath: props.path ? isWslWorkspacePath(props.path) : false,
+        onError: message => {
+          errorAiCompletion.value = message
+        },
+      })
+      return
+    }
+
+    const registration = registerCompletion(monaco, editor, {
+      language: 'php',
+      trigger: 'onIdle',
+      enableCaching: false,
+      requestHandler: async ({ body }) => {
+        return await window.ipcRenderer.invoke('ai:get-completion', {
+          context: body,
+          tab: JSON.parse(JSON.stringify(tabsStore.current)),
+        })
+      },
+      onError: error => {
+        errorAiCompletion.value = error.message
+      },
+    })
+    aiCompletionHandle = { dispose: () => registration.deregister() }
+  }
+
+  watch([() => settingsStore.settings.aiStatus, () => settingsStore.settings.aiProvider], () => setupAiCompletion())
 
   onMounted(async () => {
     installThemes()
@@ -277,22 +326,7 @@
       editor.setModel(editorModel)
       editor.onDidChangeCursorPosition(event => emit('cursor-change', event.position))
 
-      if (props.withAiCompletion && settingsStore.settings.aiStatus) {
-        registerCompletion(monaco, editor, {
-          language: 'php',
-          trigger: 'onIdle',
-          enableCaching: false,
-          requestHandler: async ({ body }) => {
-            return await window.ipcRenderer.invoke('ai:get-completion', {
-              context: body,
-              tab: JSON.parse(JSON.stringify(tabsStore.current)),
-            })
-          },
-          onError: error => {
-            errorAiCompletion.value = error.message
-          },
-        })
-      }
+      setupAiCompletion()
 
       editor.onDidChangeModelContent(() => {
         if (editor) {
@@ -335,6 +369,8 @@
     if (props.enableHistory) {
       window.historyApi.removeAllListeners()
     }
+
+    disposeAiCompletion()
 
     if (editor) {
       if (vimMode.value) {
