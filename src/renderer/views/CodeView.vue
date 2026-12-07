@@ -15,7 +15,11 @@
   import StackedOutput from '../components/StackedOutput.vue'
   import { useLoadersStore } from '../stores/loaders'
   import { useCodeExecution } from '../composables/useCodeExecution'
+  import { isRemoteOnly } from '../stores/tabs'
   import { joinResultOutputs, visibleResults } from '../utils/output'
+  import { useSnippetsStore } from '../stores/snippets'
+  import { handleProjectShortcut } from '../utils/project-shortcuts'
+  import { parseClientInfoJson } from '../../shared/client-info'
 
   const settingsStore = useSettingsStore()
   const executeStore = useExecuteStore()
@@ -24,6 +28,7 @@
   const codeEditor = ref<InstanceType<typeof Editor> | null>(null)
   const resultEditor = ref<InstanceType<typeof Editor> | null>(null)
   const loadersStore = useLoadersStore()
+  const snippetsStore = useSnippetsStore()
 
   const tabsContainer = ref<HTMLDivElement | null>(null)
 
@@ -49,15 +54,22 @@
 
   const rawOutput = computed(() => joinResultOutputs(visibleResults(tab.value.result, 'explicit')))
 
-  const { executeHandler, executeReplyListener, executeStreamListener, getLoader } = useCodeExecution({
+  const { executeHandler, getLoader } = useCodeExecution({
     tab,
-    rawOutput,
-    resultEditor,
     codeEditor,
     settingsStore,
     executeStore,
     tabsStore,
     loadersStore,
+  })
+
+  // The global execution router (execution-events.ts) applies stream events and
+  // replies straight to the store tab: mirror the result into the code editor
+  // whenever it changes, whatever run updated it.
+  watch(rawOutput, () => {
+    if (resultEditor.value) {
+      resultEditor.value.updateValue(rawOutput.value)
+    }
   })
 
   const lspRestartSuccessListener = () => {
@@ -91,34 +103,69 @@
     }
   }
 
-  const keydownListener = (event: any) => {
-    if ((event.metaKey || event.ctrlKey) && !event.shiftKey) {
-      if (event.key === 'r') {
-        event.preventDefault()
-        if (tab.value.type === 'code') {
-          executeHandler()
-        }
-      }
-
-      if (event.key === 'w') {
-        event.preventDefault()
-        events.dispatchEvent(new CustomEvent('tab.archive.request', { detail: tab.value.id }))
-      }
-    }
+  const keydownListener = (event: KeyboardEvent) => {
+    handleProjectShortcut(
+      event,
+      () => {
+        if (tab.value.type === 'code') executeHandler()
+      },
+      () => events.dispatchEvent(new CustomEvent('tab.archive.request', { detail: tab.value.id }))
+    )
   }
 
   const infoReplyListener = (e: any) => {
-    tab.value.info = JSON.parse(e.detail)
+    const parsed = parseClientInfoJson(e.detail)
+    if (!parsed) {
+      return
+    }
+    tab.value.info = {
+      name: typeof parsed.name === 'string' ? parsed.name : '',
+      php_version: typeof parsed.php_version === 'string' ? parsed.php_version : '',
+      version: typeof parsed.version === 'string' ? parsed.version : '',
+    }
     tabsStore.updateTab(tab.value)
   }
 
+  const applyPendingSnippetInsert = async () => {
+    const pending = snippetsStore.pendingInsert
+    if (!pending || pending.tabId !== tab.value.id) {
+      return
+    }
+    await nextTick()
+    if (snippetsStore.pendingInsert !== pending || pending.tabId !== tab.value.id || !codeEditor.value?.isReady())
+      return
+    snippetsStore.consumePendingInsert()
+    if (pending.mode === 'replace') {
+      codeEditor.value.updateValue(pending.code)
+      codeEditor.value.focusEditor()
+    } else {
+      codeEditor.value.insertTextAtPosition(pending.code, pending.position)
+      codeEditor.value.focusEditor(false)
+    }
+  }
+
+  // The snippets modal lives above this view: apply inserts as soon as they
+  // are requested instead of waiting for a route-driven remount
+  watch(
+    () => snippetsStore.pendingInsert,
+    () => {
+      void applyPendingSnippetInsert()
+    }
+  )
+
   const getInfo = () => {
-    vaporRequestEnvironmentTab()
+    // Vapor environments are discovered from the local project path
+    if (tab.value.path) {
+      vaporRequestEnvironmentTab()
+    }
     let connection = tabsStore.getConnectionConfig(tab.value)
     const { loader } = tab.value
     const loaderCode = getLoader(loader ?? '')
 
     if (connection && tab.value.type === 'code') {
+      if (connection.type === 'local' && !(settingsStore.settings.php ?? '').trim()) {
+        return
+      }
       window.ipcRenderer.send('client.info', {
         connection: JSON.parse(JSON.stringify(connection)),
         loader: loaderCode,
@@ -142,14 +189,11 @@
     }
   }
 
+  let isMountedReady = false
+
   onMounted(async () => {
     window.ipcRenderer.on('lsp.restart.success', lspRestartSuccessListener)
 
-    if (settingsStore.settings.php === '') {
-      await router.push({ name: 'settings' })
-      alert('PHP path is not set!')
-      return
-    }
     let params: any = route.params
     if (params.id) {
       let t = tabsStore.findTab(params.id)
@@ -169,13 +213,24 @@
       return
     }
 
+    // remote-only projects run PHP on the server, a local PHP binary is not needed
+    const requiresLocalPhp = (tab.value.execution || 'local') === 'local' && !isRemoteOnly(tab.value)
+    if (requiresLocalPhp && !(settingsStore.settings.php ?? '').trim()) {
+      await router.replace({ name: 'settings', query: { missingPhp: '1' } })
+      await nextTick()
+      events.dispatchEvent(new CustomEvent('settings.php-required', { detail: { tabId: tab.value.id } }))
+      return
+    }
+
+    events.addEventListener('client.info.reply', infoReplyListener)
     getInfo()
+    await nextTick()
+    isMountedReady = true
+
+    await applyPendingSnippetInsert()
 
     window.addEventListener('keydown', keydownListener)
     events.addEventListener('execute', executeHandler)
-    events.addEventListener('client.execute.reply', executeReplyListener)
-    events.addEventListener('client.execute.stream', executeStreamListener)
-    events.addEventListener('client.info.reply', infoReplyListener)
     events.addEventListener('client.action.reply', vaporResponseEnvironmentTab)
     if (tabsContainer.value) {
       tabsContainer.value.scrollLeft = tabsStore.scrollPosition
@@ -186,11 +241,12 @@
   onBeforeUnmount(async () => {
     window.ipcRenderer.removeListener('lsp.restart.success', lspRestartSuccessListener)
     window.removeEventListener('keydown', keydownListener)
-    events.removeEventListener('client.execute.reply', executeReplyListener)
-    events.removeEventListener('client.execute.stream', executeStreamListener)
     events.removeEventListener('client.info.reply', infoReplyListener)
     events.removeEventListener('client.action.reply', vaporResponseEnvironmentTab)
     events.removeEventListener('execute', executeHandler)
+    if (tab.value.id && codeEditor.value) {
+      snippetsStore.setLastCursor(tab.value.id, codeEditor.value.getPosition())
+    }
     if (tabsContainer.value) {
       tabsContainer.value.removeEventListener('wheel', tabsContainerWheelListener)
     }
@@ -203,10 +259,22 @@
     }
   )
 
-  watch([() => tab.value.execution, () => tab.value.loader, () => tab.value.type], async () => {
-    await nextTick()
-    getInfo()
-  })
+  watch(
+    [
+      () => tab.value.execution,
+      () => tab.value.connection_id,
+      () => tab.value.loader,
+      () => tab.value.type,
+      () => tab.value.path,
+    ],
+    async () => {
+      if (!isMountedReady) {
+        return
+      }
+      await nextTick()
+      getInfo()
+    }
+  )
 
   const setCurrentTab = async (t: Tab) => {
     tabsStore.setCurrent(t)
@@ -297,6 +365,8 @@
           :auto-focus="true"
           :enable-history="true"
           :with-ai-completion="true"
+          @cursor-change="snippetsStore.setLastCursor(tab.id, $event)"
+          @ready="applyPendingSnippetInsert"
         />
       </pane>
       <pane :size="tab.pane.result">

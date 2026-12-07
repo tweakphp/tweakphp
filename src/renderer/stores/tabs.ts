@@ -9,6 +9,8 @@ import { ConnectionConfig as DockerConnectionConfig } from '../../types/docker.t
 import { ConnectionConfig as KubectlConnectionConfig } from '../../types/kubectl.type'
 import { useSettingsStore } from './settings'
 import { useSSHStore } from './ssh'
+import { useDockerStore } from './docker'
+import { useKubectlStore } from './kubectl'
 import { useVaporStore } from './vapor.ts'
 import { useConnectionsStore } from './connections.ts'
 import { storage, repositoryStorageKeys, toPlain } from '../storage'
@@ -23,6 +25,8 @@ export const useTabsStore = defineStore('tabs', () => {
   const reloadVersion = ref(0)
   const settingsStore = useSettingsStore()
   const sshStore = useSSHStore()
+  const dockerStore = useDockerStore()
+  const kubectlStore = useKubectlStore()
   const vaporStore = useVaporStore()
   const connectionsStore = useConnectionsStore()
 
@@ -98,7 +102,15 @@ export const useTabsStore = defineStore('tabs', () => {
     tabs.value.splice(firstIndex, 0, tab)
   }
 
-  const addTab = (data: { id?: number | null; type: string; path: string; folderId?: number | null }) => {
+  const addTab = (data: {
+    id?: number | null
+    type: string
+    path?: string
+    name?: string
+    execution?: string
+    connectionId?: string | null
+    folderId?: number | null
+  }) => {
     if (!data.id) {
       data.id = Date.now()
     }
@@ -106,9 +118,10 @@ export const useTabsStore = defineStore('tabs', () => {
     let tab: Tab = {
       id: data.id,
       type: data.type,
-      name: data.path.split(/[/\\]/).pop() as string,
+      name: data.name ?? (data.path ? (data.path.split(/[/\\]/).pop() as string) : ''),
       path: data.path,
-      execution: 'local',
+      execution: data.execution ?? 'local',
+      connection_id: data.connectionId ?? null,
       code: '<?php\n\n',
       result: [],
       queries: [],
@@ -201,10 +214,17 @@ export const useTabsStore = defineStore('tabs', () => {
     return null
   }
 
+  const persistTabs = () => {
+    return window.ipcRenderer.invoke('storage:tabs:save-all', toPlain(tabs.value))
+  }
+
   const updateTab = (tab: Tab) => {
     let index = tabs.value.findIndex(t => t.id === tab.id)
+    if (index === -1) {
+      return
+    }
     tabs.value[index] = tab
-    void window.ipcRenderer.invoke('storage:tabs:save-all', toPlain(tabs.value))
+    void persistTabs()
   }
 
   const findTab = (id: number | null = null) => {
@@ -248,8 +268,19 @@ export const useTabsStore = defineStore('tabs', () => {
     }
 
     if (execution === 'docker') {
-      const stored = tab.connection_id ? connectionsStore.getConnection(tab.connection_id) : undefined
+      const stored =
+        (tab.connection_id ? connectionsStore.getConnection(tab.connection_id) : undefined) ??
+        (tab.connection_id
+          ? dockerStore.connections.find(c => String(c.id) === String(tab.connection_id))
+          : undefined) ??
+        connectionsStore.connections.find(
+          c => c.type === 'docker' && c.tab_id != null && Number(c.tab_id) === Number(tab.id)
+        ) ??
+        dockerStore.connections.find(c => c.tab_id != null && Number(c.tab_id) === Number(tab.id))
       if (stored && stored.type === 'docker') {
+        if (!tab.connection_id) {
+          tab.connection_id = String(stored.id)
+        }
         // clone: never persist the embedded ssh credentials on the tab itself
         connection = { ...(stored as DockerConnectionConfig) }
         if (connection.ssh_id) {
@@ -263,15 +294,35 @@ export const useTabsStore = defineStore('tabs', () => {
     }
 
     if (execution === 'ssh') {
-      const stored = tab.connection_id ? connectionsStore.getConnection(tab.connection_id) : undefined
+      const stored =
+        (tab.connection_id ? connectionsStore.getConnection(tab.connection_id) : undefined) ??
+        (tab.connection_id ? sshStore.connections.find(c => String(c.id) === String(tab.connection_id)) : undefined) ??
+        connectionsStore.connections.find(
+          c => c.type === 'ssh' && c.tab_id != null && Number(c.tab_id) === Number(tab.id)
+        ) ??
+        sshStore.connections.find(c => c.tab_id != null && Number(c.tab_id) === Number(tab.id))
       if (stored && stored.type === 'ssh') {
+        if (!tab.connection_id) {
+          tab.connection_id = String(stored.id)
+        }
         connection = stored as SSHConnectionConfig
       }
     }
 
     if (execution === 'kubectl') {
-      const stored = tab.connection_id ? connectionsStore.getConnection(tab.connection_id) : undefined
+      const stored =
+        (tab.connection_id ? connectionsStore.getConnection(tab.connection_id) : undefined) ??
+        (tab.connection_id
+          ? kubectlStore.connections.find(c => String(c.id) === String(tab.connection_id))
+          : undefined) ??
+        connectionsStore.connections.find(
+          c => c.type === 'kubectl' && c.tab_id != null && Number(c.tab_id) === Number(tab.id)
+        ) ??
+        kubectlStore.connections.find(c => c.tab_id != null && Number(c.tab_id) === Number(tab.id))
       if (stored && stored.type === 'kubectl') {
+        if (!tab.connection_id) {
+          tab.connection_id = String(stored.id)
+        }
         connection = stored as KubectlConnectionConfig
       }
     }
@@ -285,6 +336,22 @@ export const useTabsStore = defineStore('tabs', () => {
       tabToUpdate.name = newName.trim()
       updateTab(tabToUpdate)
     }
+  }
+
+  const updateTabPath = (tabId: number, newPath: string) => {
+    const tabToUpdate = tabs.value.find(tab => tab.id === tabId)
+    if (!tabToUpdate || newPath.trim() === '') {
+      return
+    }
+    const trimmedPath = newPath.trim()
+    // keep the name in sync only while it still mirrors the old path's folder,
+    // so a custom name is never overwritten
+    const oldFolderName = (tabToUpdate.path ?? '').split(/[/\\]/).pop() ?? ''
+    if (tabToUpdate.name === oldFolderName) {
+      tabToUpdate.name = trimmedPath.split(/[/\\]/).pop() ?? trimmedPath
+    }
+    tabToUpdate.path = trimmedPath
+    updateTab(tabToUpdate)
   }
 
   const updateTabColor = (tabId: number, color: string | null) => {
@@ -425,6 +492,7 @@ export const useTabsStore = defineStore('tabs', () => {
     setCurrent,
     getCurrent,
     updateTabName,
+    updateTabPath,
     updateTabColor,
     updateTabTag,
     moveTab,
@@ -436,10 +504,18 @@ export const useTabsStore = defineStore('tabs', () => {
     scrollPosition,
     setScrollPosition,
     getConnectionConfig,
+    persistTabs,
     reloadFromDb,
     ready,
   }
 })
+
+// A remote-only project has no local path: the code lives on the SSH
+// server only. Everything local (LSP, local execution, folder actions)
+// is unavailable for these tabs.
+export const isRemoteOnly = (tab: Tab | null | undefined): boolean => {
+  return !!tab && !tab.path
+}
 
 const normalize = (tab: any): Tab => {
   const isResultArray = (arr: any): arr is Result[] => {

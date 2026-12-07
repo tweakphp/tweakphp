@@ -7,6 +7,7 @@
     QueueListIcon,
     CircleStackIcon,
     BoltIcon,
+    StopIcon,
   } from '@heroicons/vue/24/outline'
   import events from '../events'
   import { useRoute } from 'vue-router'
@@ -15,6 +16,7 @@
   import VerticalSplitIcon from './icons/VerticalSplitIcon.vue'
   import { useSettingsStore } from '../stores/settings'
   import { useExecuteStore } from '../stores/execute'
+  import { getExecutionRunId } from '../stores/execution-events'
   import Toolbar from './Toolbar.vue'
   import { useTabsStore } from '../stores/tabs'
   import SecondaryButton from './SecondaryButton.vue'
@@ -36,6 +38,15 @@
   const isRealtimeSupported = computed(() => {
     return tab.value?.execution !== 'vapor'
   })
+
+  const isCurrentTabExecuting = computed(() => executeStore.isExecuting(tab.value?.id))
+
+  const stopExecution = () => {
+    const tabId = tab.value?.id
+    if (typeof tabId === 'number') {
+      window.ipcRenderer.send('client.execute.stop', { tabId, runId: getExecutionRunId(tabId) })
+    }
+  }
 
   const isQueryLogAvailable = computed(() => {
     return settingsStore.settings.outputMode !== 'output'
@@ -114,7 +125,7 @@
       }"
     >
       <div
-        class="flex-grow-0 transition-all duration-300"
+        class="flex-grow-0 transition-all duration-300 flex items-center space-x-2"
         :class="{
           'pl-[80px]': platform === 'darwin',
         }"
@@ -149,13 +160,24 @@
           </SecondaryButton>
           <SecondaryButton
             without-border
+            v-if="!isCurrentTabExecuting"
             class="!px-2 h-6"
             v-tippy="{ content: `${platform === 'darwin' ? 'Cmd' : 'Ctrl'} + R`, placement: 'bottom' }"
             @click="execute"
-            :disabled="executeStore.executing"
           >
-            <ArrowPathIcon v-if="executeStore.executing" :spin="true" class="text-primary-500 animate-spin size-4" />
-            <PlayIcon v-else class="size-4 cursor-pointer" />
+            <PlayIcon class="size-4 cursor-pointer" />
+          </SecondaryButton>
+          <SecondaryButton
+            without-border
+            v-else-if="isRealtimeSupported"
+            class="!px-2 h-6"
+            v-tippy="{ content: 'Stop execution', placement: 'bottom' }"
+            @click="stopExecution"
+          >
+            <StopIcon class="size-4 text-red-500" />
+          </SecondaryButton>
+          <SecondaryButton without-border v-else class="!px-2 h-6" disabled>
+            <ArrowPathIcon :spin="true" class="text-primary-500 animate-spin size-4" />
           </SecondaryButton>
           <SecondaryButton
             without-border

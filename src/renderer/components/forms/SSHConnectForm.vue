@@ -8,19 +8,29 @@
   import { ConnectReply } from '../../../types/client.type'
   import FormField from './FormField.vue'
   import ColorPickerInput from '../interactions/ColorPickerInput.vue'
+  import ErrorBanner from '../ErrorBanner.vue'
+  import { getSSHConnectionDisplayName } from '../../../shared/connection-name'
 
   import { useTabsStore } from '../../stores/tabs'
+  import { useConnectionsStore } from '../../stores/connections'
 
   const platform = window.platformInfo.getPlatform()
   const sshStore = useSSHStore()
   const tabsStore = useTabsStore()
+  const connectionsStore = useConnectionsStore()
   const emit = defineEmits(['connected'])
-  const props = defineProps({
-    id: {
-      type: Number,
-      required: false,
-    },
-  })
+  const props = withDefaults(
+    defineProps<{
+      id?: number
+      bindToCurrentTab?: boolean
+    }>(),
+    {
+      id: undefined,
+      bindToCurrentTab: true,
+    }
+  )
+
+  const errorResponse = ref<unknown>(null)
 
   const form: Ref<ConnectionConfig> = ref({
     type: 'ssh',
@@ -55,6 +65,7 @@
   })
 
   const connect = () => {
+    errorResponse.value = null
     sshStore.setConnecting(true)
     window.ipcRenderer.send('client.connect', {
       connection: { ...form.value },
@@ -65,24 +76,34 @@
     })
   }
 
-  const connectReply = (e: any) => {
+  const connectReply = async (e: any) => {
     const reply = e.detail as ConnectReply
     if (reply.data?.state === 'create-ssh') {
       sshStore.setConnecting(false)
       if (reply.connected) {
+        errorResponse.value = null
         // Connections are atomic to a project: tag the new connection with
-        // the project that created it
-        reply.connection.tab_id = tabsStore.current?.id ?? null
-        sshStore.addConnection(reply.connection)
+        // the current project only when created from an existing project's toolbar.
+        reply.connection.name = getSSHConnectionDisplayName(reply.connection)
+        reply.connection.tab_id = props.bindToCurrentTab ? (tabsStore.current?.id ?? null) : null
+        await sshStore.upsertConnection(reply.connection)
+        await connectionsStore.reload()
         emit('connected')
+      } else if (reply.error) {
+        errorResponse.value = reply.error
       }
     }
 
     if (reply.data?.state === 'edit-ssh') {
       sshStore.setConnecting(false)
       if (reply.connected) {
-        sshStore.updateConnection(reply.connection.id, reply.connection)
+        errorResponse.value = null
+        reply.connection.name = getSSHConnectionDisplayName(reply.connection)
+        await sshStore.upsertConnection(reply.connection)
+        await connectionsStore.reload()
         emit('connected')
+      } else if (reply.error) {
+        errorResponse.value = reply.error
       }
     }
   }
@@ -97,7 +118,7 @@
     <form class="mx-auto space-y-3">
       <FormField label="Name">
         <div class="flex gap-3 items-center justify-between">
-          <TextInput class="w-full" id="name" v-model="form.name" placeholder="production-server" />
+          <TextInput class="w-full" id="name" v-model="form.name" data-autofocus placeholder="production-server" />
           <ColorPickerInput v-model="form.color" />
         </div>
       </FormField>
@@ -134,6 +155,7 @@
         <TextInput class="w-full" id="path" v-model="form.path" placeholder="/var/www" />
       </FormField>
     </form>
+    <ErrorBanner v-if="errorResponse" :error="errorResponse" class="mt-3" dismissible @dismiss="errorResponse = null" />
   </div>
 </template>
 

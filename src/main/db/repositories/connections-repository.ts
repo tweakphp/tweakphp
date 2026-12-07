@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto'
 import { db } from '../db_manager'
 import { connectionTypes, ConnectionConfig, ConnectionType } from '../../../types/connection.type'
+import { getConnectionDisplayName } from '../../../shared/connection-name'
 
 type ConnectionInput = Record<string, any> & {
   id?: string | number | null
@@ -29,7 +30,7 @@ const normalizeConnection = (input: ConnectionInput): StoredConnection => {
   }
 
   const id = input.id === undefined || input.id === null ? randomUUID() : String(input.id)
-  const name = input.name || (input.type === 'docker' ? input.container_name : undefined) || input.type
+  const name = input.name?.trim() || getConnectionDisplayName(input) || input.type
   const normalized: ConnectionInput = {
     ...input,
     id,

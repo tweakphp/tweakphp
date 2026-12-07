@@ -1,8 +1,14 @@
-import { execFile, spawn } from 'child_process'
+import { execFile, spawn, ChildProcess } from 'child_process'
 import path from 'path'
+import { STOP_TIMEOUT_MS } from './timeouts'
+import { buildPosixStopScript, StopSignal } from './stop-command'
 
 const KUBECTL_SETUP_TIMEOUT = 30_000
 const KUBECTL_EXECUTION_TIMEOUT = 60_000
+
+const toKubectlError = (error: unknown): Error => {
+  return error instanceof Error ? error : new Error(String(error))
+}
 
 export class Kubectl {
   constructor() {}
@@ -16,8 +22,8 @@ export class Kubectl {
       }
 
       return []
-    } catch (error: any) {
-      throw new Error(error)
+    } catch (error: unknown) {
+      throw toKubectlError(error)
     }
   }
 
@@ -42,8 +48,8 @@ export class Kubectl {
       }
 
       return []
-    } catch (error: any) {
-      throw new Error(error)
+    } catch (error: unknown) {
+      throw toKubectlError(error)
     }
   }
 
@@ -70,8 +76,8 @@ export class Kubectl {
       }
 
       return []
-    } catch (error: any) {
-      throw new Error(error)
+    } catch (error: unknown) {
+      throw toKubectlError(error)
     }
   }
 
@@ -82,8 +88,22 @@ export class Kubectl {
   ): Promise<string> {
     try {
       return (await this.run(this.getExecArgs(command, params), timeout)).trim()
-    } catch (error: any) {
-      throw new Error(error)
+    } catch (error: unknown) {
+      throw toKubectlError(error)
+    }
+  }
+
+  async kill(
+    pid: number,
+    params: { pod: string; context: string; namespace: string },
+    signal: StopSignal = 'TERM',
+    clientPattern = 'client',
+    timeout = STOP_TIMEOUT_MS
+  ): Promise<void> {
+    try {
+      await this.run(this.getExecArgs(buildPosixStopScript(pid, clientPattern, signal), params), timeout)
+    } catch (error: unknown) {
+      throw toKubectlError(error)
     }
   }
 
@@ -92,7 +112,8 @@ export class Kubectl {
     params: { pod: string; context: string; namespace: string },
     onData: (chunk: string) => void,
     timeoutMs = KUBECTL_EXECUTION_TIMEOUT,
-    hasStreamedOutput?: () => boolean
+    hasStreamedOutput?: () => boolean,
+    onChild?: (child: ChildProcess) => void
   ): Promise<void> {
     const args = this.getExecArgs(command, params)
     return await new Promise((resolve, reject) => {
@@ -100,6 +121,7 @@ export class Kubectl {
       let settled = false
       let timeout: ReturnType<typeof setTimeout> | undefined
       const child = spawn('kubectl', args, { shell: false, windowsHide: true })
+      onChild?.(child)
       const fail = (error: Error) => {
         if (settled) return
         settled = true
@@ -156,8 +178,8 @@ export class Kubectl {
         KUBECTL_SETUP_TIMEOUT,
         localPathApi.dirname(localPath)
       )
-    } catch (error: any) {
-      throw new Error(error)
+    } catch (error: unknown) {
+      throw toKubectlError(error)
     }
   }
 

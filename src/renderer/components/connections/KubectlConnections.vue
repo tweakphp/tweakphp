@@ -10,11 +10,13 @@
   import events from '../../events'
   import DropDown from '../DropDown.vue'
   import { ConnectionConfig } from '../../../types/kubectl.type'
+  import { getKubectlConnectionDisplayName } from '../../../shared/connection-name'
   import DropDownItem from '../DropDownItem.vue'
   import { ActionReply } from '../../../types/client.type'
   import { useConnectionView } from '../../composables/useConnectionView'
   import RowActions from '../interactions/RowActions.vue'
   import EmptyState from '../EmptyState.vue'
+  import ErrorBanner from '../ErrorBanner.vue'
   import { computed } from 'vue'
   import { useTabsStore } from '../../stores/tabs'
 
@@ -30,7 +32,7 @@
   )
 
   /* @ts-ignore */
-  const { connectModal, connecting, editId, add, edit, remove } = useConnectionView({
+  const { connectModal, connecting, editId, error, clearError, add, edit, remove } = useConnectionView({
     store: kubectlStore,
     connectState: 'connect',
     emit,
@@ -40,6 +42,7 @@
   })
 
   const getPods = (con: ConnectionConfig) => {
+    clearError()
     loadingPods.value = true
     window.ipcRenderer.send('client.action', {
       type: 'getPods',
@@ -48,6 +51,7 @@
   }
 
   const connect = (con: ConnectionConfig, pod: string) => {
+    clearError()
     connecting.value = con.id
     con.pod = pod
     window.ipcRenderer.send('client.connect', {
@@ -61,15 +65,16 @@
 
   const actionReply = (e: any) => {
     const reply = e.detail as ActionReply
+    if (reply.type !== 'getPods') {
+      return
+    }
+    loadingPods.value = false
     if (reply.error) {
-      alert(reply.error)
+      error.value = reply.error
       return
     }
 
-    if (reply.type === 'getPods') {
-      loadingPods.value = false
-      pods.value = reply.result
-    }
+    pods.value = reply.result || []
   }
 
   onMounted(() => {
@@ -91,17 +96,17 @@
           <div>Namespace</div>
           <div>Path</div>
           <div class="flex justify-end">
-            <PrimaryButton @click="add">
+            <PrimaryButton :data-autofocus="projectConnections.length === 0 || undefined" @click="add">
               <PlusIcon class="w-4 h-4" />
             </PrimaryButton>
           </div>
         </div>
         <Divider />
-        <template v-for="connection in projectConnections">
+        <template v-for="(connection, index) in projectConnections">
           <div class="grid grid-cols-5 gap-2 items-center">
             <div class="flex items-center min-w-0">
               <div class="size-4 rounded-full mr-1 shrink-0" :class="[`bg-${connection.color}-500`]"></div>
-              <AutoScrollText>{{ connection.name }}</AutoScrollText>
+              <AutoScrollText>{{ getKubectlConnectionDisplayName(connection) }}</AutoScrollText>
             </div>
             <div class="min-w-0">
               <AutoScrollText>{{ connection.context }}</AutoScrollText>
@@ -118,7 +123,12 @@
               </SecondaryButton>
               <DropDown align="right" v-else>
                 <template #trigger>
-                  <SecondaryButton class="!p-1 !border-transparent" v-tippy="'Connect'" @click="getPods(connection)">
+                  <SecondaryButton
+                    class="!p-1 !border-transparent"
+                    :data-autofocus="index === 0 || undefined"
+                    v-tippy="'Connect'"
+                    @click="getPods(connection)"
+                  >
                     <WifiIcon class="size-4 hover:text-green-500" />
                   </SecondaryButton>
                 </template>
@@ -142,6 +152,7 @@
         </template>
       </div>
       <EmptyState v-if="projectConnections.length === 0" message="No connections yet, click the + button to add one." />
+      <ErrorBanner v-if="error" :error="error" dismissible @dismiss="clearError" />
     </div>
     <KubectlConnectModal ref="connectModal" :id="editId" />
   </div>
