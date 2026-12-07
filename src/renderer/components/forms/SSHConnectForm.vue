@@ -12,10 +12,12 @@
   import { getSSHConnectionDisplayName } from '../../../shared/connection-name'
 
   import { useTabsStore } from '../../stores/tabs'
+  import { useConnectionsStore } from '../../stores/connections'
 
   const platform = window.platformInfo.getPlatform()
   const sshStore = useSSHStore()
   const tabsStore = useTabsStore()
+  const connectionsStore = useConnectionsStore()
   const emit = defineEmits(['connected'])
   const props = withDefaults(
     defineProps<{
@@ -74,7 +76,7 @@
     })
   }
 
-  const connectReply = (e: any) => {
+  const connectReply = async (e: any) => {
     const reply = e.detail as ConnectReply
     if (reply.data?.state === 'create-ssh') {
       sshStore.setConnecting(false)
@@ -84,7 +86,8 @@
         // the current project only when created from an existing project's toolbar.
         reply.connection.name = getSSHConnectionDisplayName(reply.connection)
         reply.connection.tab_id = props.bindToCurrentTab ? (tabsStore.current?.id ?? null) : null
-        sshStore.addConnection(reply.connection)
+        await sshStore.upsertConnection(reply.connection)
+        await connectionsStore.reload()
         emit('connected')
       } else if (reply.error) {
         errorResponse.value = reply.error
@@ -96,7 +99,8 @@
       if (reply.connected) {
         errorResponse.value = null
         reply.connection.name = getSSHConnectionDisplayName(reply.connection)
-        sshStore.updateConnection(reply.connection.id, reply.connection)
+        await sshStore.upsertConnection(reply.connection)
+        await connectionsStore.reload()
         emit('connected')
       } else if (reply.error) {
         errorResponse.value = reply.error

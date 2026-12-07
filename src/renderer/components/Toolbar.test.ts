@@ -88,7 +88,9 @@ const mountToolbar = () =>
         }),
         DockerConnectModal: stubModal(),
         SSHConnectionsModal: stubModal(),
+        SSHConnectModal: stubModal(),
         KubectlConnectionsModal: stubModal(),
+        KubectlConnectModal: stubModal(),
         SnippetsModal: stubModal(),
       },
     },
@@ -100,7 +102,7 @@ describe('Toolbar', () => {
     state.connections = []
   })
 
-  it('shows snippets, editable loader, and read-only connection name + type for remote-only tabs', () => {
+  it('shows snippets, editable loader, and remote connection edit dropdown without Local or Vapor for remote-only tabs', () => {
     state.tab = makeTab({
       id: 1,
       name: 'tweakphp-docker-app',
@@ -111,16 +113,79 @@ describe('Toolbar', () => {
 
     const wrapper = mountToolbar()
 
-    expect(wrapper.findAll('.dropdown-stub')).toHaveLength(1)
+    expect(wrapper.findAll('.dropdown-stub')).toHaveLength(2)
     const text = wrapper.text()
     expect(text).toContain('Snippets')
     expect(text).toContain('Loader')
     expect(text).toContain('tweakphp-docker-app')
     expect(text).toContain('Docker')
+    expect(text).toContain('Edit connection')
+    expect(text).toContain('Connect Docker…')
+    expect(text).toContain('Connect SSH…')
+    expect(text).toContain('Connect Kubernetes…')
     expect(text).not.toContain('Local')
     expect(text).not.toContain('Vapor')
-    expect(text).not.toContain('SSH')
-    expect(text).not.toContain('Kubernetes')
+  })
+
+  it('opens the appropriate edit modal when clicking Edit connection on a remote-only tab', async () => {
+    const dockerOpen = vi.fn()
+    const sshEditOpen = vi.fn()
+    state.tab = makeTab({
+      id: 1,
+      name: 'tweakphp-docker-app',
+      execution: 'docker',
+      connection_id: '10',
+    })
+    state.connections = [{ id: 10, type: 'docker', container_name: 'tweakphp-docker-app' }]
+
+    const makeModalStub = (spy: ReturnType<typeof vi.fn>) =>
+      defineComponent({
+        setup: (_props, { expose }) => {
+          expose({ openModal: spy })
+          return () => null
+        },
+      })
+
+    const wrapper = mount(Toolbar, {
+      global: {
+        directives: { tippy: () => {} },
+        stubs: {
+          DropDown: DropDownStub,
+          DropDownItem: defineComponent({
+            setup:
+              (_props, { slots }) =>
+              () =>
+                h('button', { type: 'button' }, slots.default?.()),
+          }),
+          DockerConnectModal: makeModalStub(dockerOpen),
+          SSHConnectionsModal: stubModal(),
+          SSHConnectModal: makeModalStub(sshEditOpen),
+          KubectlConnectionsModal: stubModal(),
+          KubectlConnectModal: stubModal(),
+          SnippetsModal: stubModal(),
+        },
+      },
+    })
+
+    const editBtn = wrapper.findAll('button').find(b => b.text().trim() === 'Edit connection')
+    expect(editBtn).toBeDefined()
+    await editBtn!.trigger('click')
+    expect(dockerOpen).toHaveBeenCalledTimes(1)
+
+    state.tab = makeTab({
+      id: 2,
+      name: 'prod-ssh',
+      execution: 'ssh',
+      connection_id: '20',
+    })
+    state.connections = [{ id: 20, type: 'ssh', name: 'prod-ssh' }]
+    await wrapper.vm.$nextTick()
+
+    await wrapper
+      .findAll('button')
+      .find(b => b.text().trim() === 'Edit connection')!
+      .trigger('click')
+    expect(sshEditOpen).toHaveBeenCalledTimes(1)
   })
 
   it('keeps loader editable on remote-only tabs', async () => {

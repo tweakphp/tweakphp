@@ -18,8 +18,12 @@ vi.stubGlobal('alert', alertSpy)
 vi.mock('../../stores/kubectl', () => ({
   useKubectlStore: () => ({
     getConnection: vi.fn(),
-    addConnection: vi.fn(),
-    updateConnection: vi.fn(),
+    upsertConnection: vi.fn(),
+  }),
+}))
+vi.mock('../../stores/connections', () => ({
+  useConnectionsStore: () => ({
+    reload: vi.fn(),
   }),
 }))
 vi.mock('../../stores/tabs', () => ({

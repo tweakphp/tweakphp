@@ -13,9 +13,11 @@
   import FormField from './FormField.vue'
   import ColorPickerInput from '../interactions/ColorPickerInput.vue'
   import { useTabsStore } from '../../stores/tabs'
+  import { useConnectionsStore } from '../../stores/connections'
 
   const kubectlStore = useKubectlStore()
   const tabsStore = useTabsStore()
+  const connectionsStore = useConnectionsStore()
   const emit = defineEmits(['done'])
   const props = withDefaults(
     defineProps<{
@@ -87,20 +89,19 @@
     getContexts()
   }
 
-  const save = () => {
+  const save = async () => {
+    const existing = props.id ? kubectlStore.getConnection(props.id) : undefined
     const payload: ConnectionConfig = {
       ...form.value,
       name: getKubectlConnectionDisplayName(form.value),
+      tab_id: props.id
+        ? (existing?.tab_id ?? form.value.tab_id ?? null)
+        : props.bindToCurrentTab
+          ? (tabsStore.current?.id ?? null)
+          : null,
     }
-    if (props.id) {
-      kubectlStore.updateConnection(props.id, payload)
-      emit('done')
-      return
-    }
-    // Connections are atomic to a project: tag the new connection with
-    // the current project only when created from an existing project's toolbar.
-    payload.tab_id = props.bindToCurrentTab ? (tabsStore.current?.id ?? null) : null
-    kubectlStore.addConnection(payload)
+    await kubectlStore.upsertConnection(payload)
+    await connectionsStore.reload()
     emit('done')
   }
 

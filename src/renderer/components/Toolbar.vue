@@ -28,7 +28,9 @@
   import { useRouter } from 'vue-router'
   import DockerConnectModal from './modals/DockerConnectModal.vue'
   import SSHConnectionsModal from './modals/SSHConnectionsModal.vue'
+  import SSHConnectModal from './modals/SSHConnectModal.vue'
   import KubectlConnectionsModal from './modals/KubectlConnectionsModal.vue'
+  import KubectlConnectModal from './modals/KubectlConnectModal.vue'
   import SnippetsModal from './modals/SnippetsModal.vue'
   import { useDockerStore } from '../stores/docker.ts'
   import { isRemoteOnly } from '../stores/tabs'
@@ -45,7 +47,9 @@
   const router = useRouter()
   const dockerModal = ref()
   const sshModal = ref()
+  const sshEditModal = ref()
   const kubectlModal = ref()
+  const kubectlEditModal = ref()
   const snippetsModal = ref()
   const tab: ComputedRef<Tab | null> = computed(() => tabStore.getCurrent())
   const connecting = ref('')
@@ -163,6 +167,34 @@
   const activeConnection = computed(() =>
     tabStore.current?.connection_id ? connectionsStore.getConnection(tabStore.current.connection_id) : undefined
   )
+  const activeConnectionId = computed(() => {
+    const id = activeConnection.value?.id
+    if (typeof id === 'number') return id
+    if (id != null && !Number.isNaN(Number(id))) return Number(id)
+    return undefined
+  })
+  const editRemoteConnection = () => {
+    if (!tab.value) return
+    if (tab.value.execution === 'docker') {
+      dockerModal.value?.openModal()
+      return
+    }
+    if (tab.value.execution === 'ssh') {
+      if (activeConnectionId.value !== undefined) {
+        sshEditModal.value?.openModal()
+      } else {
+        sshModal.value?.openModal()
+      }
+      return
+    }
+    if (tab.value.execution === 'kubectl') {
+      if (activeConnectionId.value !== undefined) {
+        kubectlEditModal.value?.openModal()
+      } else {
+        kubectlModal.value?.openModal()
+      }
+    }
+  }
   const activeSshName = computed(() =>
     activeConnection.value?.type === 'ssh' ? getSSHConnectionDisplayName(activeConnection.value) : undefined
   )
@@ -459,39 +491,57 @@
       </div>
     </DropDown>
 
-    <!-- remote-only connection info (read-only) -->
-    <div
-      v-if="isRemoteProject"
-      class="inline-flex h-6 items-center gap-1.5 rounded-md border px-2 text-xs select-none"
-      :style="{ borderColor: settingsStore.colors.border, color: settingsStore.colors.foreground }"
-      v-tippy="{ content: `${remoteConnectionName} (${remoteConnectionType})`, placement: 'bottom' }"
-    >
-      <DockerIcon v-if="tab.execution === 'docker'" class="size-3.5 shrink-0 !text-green-500" />
-      <KubectlIcon
-        v-else-if="tab.execution === 'kubectl'"
-        class="size-3.5 shrink-0"
-        :class="activeConnection?.type === 'kubectl' ? `text-${activeConnection.color}-500` : ''"
-      />
-      <VaporIcon v-else-if="tab.execution === 'vapor'" class="size-3.5 shrink-0 !text-[#25C4F2]" />
-      <ServerIcon
-        v-else
-        class="size-3.5 shrink-0"
-        :class="activeConnection?.type === 'ssh' ? `text-${activeConnection.color}-500` : ''"
-      />
-      <span class="max-w-[150px] truncate">{{ remoteConnectionName }}</span>
-      <span class="opacity-50 text-[11px] shrink-0">· {{ remoteConnectionType }}</span>
-    </div>
+    <!-- remote-only connection info & edit/switch dropdown -->
+    <DropDown v-if="isRemoteProject">
+      <template v-slot:trigger>
+        <SecondaryButton
+          without-border
+          class="!px-2 h-6"
+          v-tippy="{
+            content: `${remoteConnectionName} (${remoteConnectionType}) · Change connection`,
+            placement: 'bottom',
+          }"
+        >
+          <DockerIcon v-if="tab.execution === 'docker'" class="size-4 mr-1 shrink-0 !text-green-500" />
+          <KubectlIcon
+            v-else-if="tab.execution === 'kubectl'"
+            class="size-4 mr-1 shrink-0"
+            :class="activeConnection?.type === 'kubectl' ? `text-${activeConnection.color}-500` : ''"
+          />
+          <VaporIcon v-else-if="tab.execution === 'vapor'" class="size-4 mr-1 shrink-0 !text-[#25C4F2]" />
+          <ServerIcon
+            v-else
+            class="size-4 mr-1 shrink-0"
+            :class="activeConnection?.type === 'ssh' ? `text-${activeConnection.color}-500` : ''"
+          />
+          <span class="text-xs max-w-[150px] truncate">{{ remoteConnectionName }}</span>
+          <ChevronDownIcon class="size-4 ml-1 shrink-0" />
+        </SecondaryButton>
+      </template>
+      <div>
+        <DropDownItem v-if="activeConnection && tab.execution !== 'vapor'" @click="editRemoteConnection">
+          Edit connection
+        </DropDownItem>
+        <DropDownItem v-if="tab.execution === 'kubectl'" @click="kubectlModal.openModal()"> Select pod… </DropDownItem>
+        <Divider v-if="(activeConnection && tab.execution !== 'vapor') || tab.execution === 'kubectl'" class="my-1" />
+        <DropDownItem @click="dockerModal.openModal()"> Connect Docker… </DropDownItem>
+        <DropDownItem @click="sshModal.openModal()"> Connect SSH… </DropDownItem>
+        <DropDownItem @click="kubectlModal.openModal()"> Connect Kubernetes… </DropDownItem>
+      </div>
+    </DropDown>
 
     <!-- other tools -->
 
     <!-- modals -->
     <DockerConnectModal ref="dockerModal" />
     <SSHConnectionsModal ref="sshModal" @connected="remoteConnected('ssh', $event)" @removed="remoteRemoved($event)" />
+    <SSHConnectModal ref="sshEditModal" :id="activeConnectionId" />
     <KubectlConnectionsModal
       ref="kubectlModal"
       @connected="remoteConnected('kubectl', $event)"
       @removed="remoteRemoved($event)"
     />
+    <KubectlConnectModal ref="kubectlEditModal" :id="activeConnectionId" />
     <SnippetsModal ref="snippetsModal" />
   </div>
 </template>

@@ -259,13 +259,22 @@
     }
   )
 
-  watch([() => tab.value.execution, () => tab.value.loader, () => tab.value.type, () => tab.value.path], async () => {
-    if (!isMountedReady) {
-      return
+  watch(
+    [
+      () => tab.value.execution,
+      () => tab.value.connection_id,
+      () => tab.value.loader,
+      () => tab.value.type,
+      () => tab.value.path,
+    ],
+    async () => {
+      if (!isMountedReady) {
+        return
+      }
+      await nextTick()
+      getInfo()
     }
-    await nextTick()
-    getInfo()
-  })
+  )
 
   const setCurrentTab = async (t: Tab) => {
     tabsStore.setCurrent(t)
