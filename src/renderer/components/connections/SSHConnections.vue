@@ -7,6 +7,7 @@
   import Divider from '../Divider.vue'
   import SSHConnectModal from '../modals/SSHConnectModal.vue'
   import { ConnectionConfig } from '../../../types/ssh.type'
+  import { getSSHConnectionDisplayName } from '../../../shared/connection-name'
   import { useConnectionView } from '../../composables/useConnectionView'
   import RowActions from '../interactions/RowActions.vue'
   import EmptyState from '../EmptyState.vue'
@@ -61,9 +62,9 @@
         <Divider />
         <template v-for="(connection, index) in projectConnections">
           <div class="grid grid-cols-5 gap-2 items-center">
-            <div class="flex items-center">
-              <div class="size-4 rounded-full mr-1" :class="[`bg-${connection.color}-500`]"></div>
-              {{ connection.name }}
+            <div class="flex items-center min-w-0">
+              <div class="size-4 rounded-full mr-1 shrink-0" :class="[`bg-${connection.color}-500`]"></div>
+              <span class="truncate">{{ getSSHConnectionDisplayName(connection) }}</span>
             </div>
             <div>{{ connection.host }}</div>
             <div>{{ connection.port }}</div>

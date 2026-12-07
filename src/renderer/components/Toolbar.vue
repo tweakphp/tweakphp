@@ -32,6 +32,7 @@
   import SnippetsModal from './modals/SnippetsModal.vue'
   import { useDockerStore } from '../stores/docker.ts'
   import { isRemoteOnly } from '../stores/tabs'
+  import { getKubectlConnectionDisplayName, getSSHConnectionDisplayName } from '../../shared/connection-name'
 
   const tabStore = useTabsStore()
   const settingsStore = useSettingsStore()
@@ -163,10 +164,10 @@
     tabStore.current?.connection_id ? connectionsStore.getConnection(tabStore.current.connection_id) : undefined
   )
   const activeSshName = computed(() =>
-    activeConnection.value?.type === 'ssh' ? activeConnection.value.name : undefined
+    activeConnection.value?.type === 'ssh' ? getSSHConnectionDisplayName(activeConnection.value) : undefined
   )
   const activeKubectlName = computed(() =>
-    activeConnection.value?.type === 'kubectl' ? activeConnection.value.name : undefined
+    activeConnection.value?.type === 'kubectl' ? getKubectlConnectionDisplayName(activeConnection.value) : undefined
   )
   const activeDockerName = computed(() =>
     activeConnection.value?.type === 'docker' ? activeConnection.value.container_name : undefined
@@ -176,9 +177,9 @@
 
   const remoteConnectionName = computed(() => {
     if (!tab.value) return ''
-    if (tab.value.execution === 'docker') return activeDockerName.value || tab.value.name
-    if (tab.value.execution === 'ssh') return activeSshName.value || tab.value.name
-    if (tab.value.execution === 'kubectl') return activeKubectlName.value || tab.value.name
+    if (tab.value.execution === 'docker') return activeDockerName.value || tab.value.name || 'Docker'
+    if (tab.value.execution === 'ssh') return activeSshName.value || tab.value.name || 'SSH'
+    if (tab.value.execution === 'kubectl') return activeKubectlName.value || tab.value.name || 'Kubernetes'
     if (tab.value.execution === 'vapor' && vaporConfig.value?.environment) {
       return capitalize(vaporConfig.value.environment)
     }

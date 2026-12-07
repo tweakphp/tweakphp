@@ -9,6 +9,7 @@
   import FormField from './FormField.vue'
   import ColorPickerInput from '../interactions/ColorPickerInput.vue'
   import ErrorBanner from '../ErrorBanner.vue'
+  import { getSSHConnectionDisplayName } from '../../../shared/connection-name'
 
   import { useTabsStore } from '../../stores/tabs'
 
@@ -16,12 +17,16 @@
   const sshStore = useSSHStore()
   const tabsStore = useTabsStore()
   const emit = defineEmits(['connected'])
-  const props = defineProps({
-    id: {
-      type: Number,
-      required: false,
-    },
-  })
+  const props = withDefaults(
+    defineProps<{
+      id?: number
+      bindToCurrentTab?: boolean
+    }>(),
+    {
+      id: undefined,
+      bindToCurrentTab: true,
+    }
+  )
 
   const errorResponse = ref<unknown>(null)
 
@@ -76,8 +81,9 @@
       if (reply.connected) {
         errorResponse.value = null
         // Connections are atomic to a project: tag the new connection with
-        // the project that created it
-        reply.connection.tab_id = tabsStore.current?.id ?? null
+        // the current project only when created from an existing project's toolbar.
+        reply.connection.name = getSSHConnectionDisplayName(reply.connection)
+        reply.connection.tab_id = props.bindToCurrentTab ? (tabsStore.current?.id ?? null) : null
         sshStore.addConnection(reply.connection)
         emit('connected')
       } else if (reply.error) {
@@ -89,6 +95,7 @@
       sshStore.setConnecting(false)
       if (reply.connected) {
         errorResponse.value = null
+        reply.connection.name = getSSHConnectionDisplayName(reply.connection)
         sshStore.updateConnection(reply.connection.id, reply.connection)
         emit('connected')
       } else if (reply.error) {

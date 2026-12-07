@@ -614,4 +614,33 @@ describe('tabs store', () => {
     expect(connection?.type).toBe('docker')
     expect((connection as DockerConnectionConfig).container_name).toBe('my-app')
   })
+
+  it('getConnectionConfig recovers an owned connection by tab_id when tab.connection_id was dropped', () => {
+    const connectionsStore = useConnectionsStore()
+    connectionsStore.connections.push({
+      type: 'docker',
+      id: 77,
+      tab_id: 500,
+      container_id: 'sail-1',
+      container_name: 'tweakphp-sail-app',
+      working_directory: '/var/www/html',
+      php_version: '8.3',
+      php_path: '/usr/bin/php',
+      client_path: '/tmp/client-8.3.phar',
+      ssh_id: 0,
+      user: '',
+    } as DockerConnectionConfig)
+    const tab = tabsStore.addTab({
+      id: 500,
+      type: 'code',
+      name: 'tweakphp-sail-app',
+      execution: 'docker',
+      connectionId: null,
+    })
+
+    const connection = tabsStore.getConnectionConfig(tab)
+    expect(connection?.type).toBe('docker')
+    expect((connection as DockerConnectionConfig).container_name).toBe('tweakphp-sail-app')
+    expect(tab.connection_id).toBe('77')
+  })
 })

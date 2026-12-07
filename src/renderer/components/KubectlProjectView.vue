@@ -2,6 +2,7 @@
   import { onBeforeUnmount, onMounted, ref } from 'vue'
   import { ArrowPathIcon } from '@heroicons/vue/24/outline'
   import { useKubectlStore } from '../stores/kubectl'
+  import { useConnectionsStore } from '../stores/connections'
   import { useTabsStore } from '../stores/tabs'
   import { useConnectionView } from '../composables/useConnectionView'
   import PrimaryButton from './PrimaryButton.vue'
@@ -16,16 +17,19 @@
   import ErrorBanner from './ErrorBanner.vue'
   import KubectlConnectModal from './modals/KubectlConnectModal.vue'
   import events from '../events'
-  import router from '../router'
   import { ActionReply } from '../../types/client.type'
   import { ConnectionConfig } from '../../types/kubectl.type'
+  import { getKubectlConnectionDisplayName } from '../../shared/connection-name'
+  import { openRemoteProjectTab } from '../utils/remote-project'
 
   const kubectlStore = useKubectlStore()
+  const connectionsStore = useConnectionsStore()
   const tabsStore = useTabsStore()
 
   const emit = defineEmits(['opened'])
 
   const loadingPods = ref(false)
+  const loadingConnectionId = ref<number | null>(null)
   const pods = ref<string[]>([])
 
   const { connectModal, connecting, editId, error, clearError, add, edit, remove } = useConnectionView({
@@ -33,7 +37,7 @@
     connectState: 'connect',
     emit: (event: string, ...args: any[]) => {
       if (event === 'connected') {
-        openRemoteProject(args[0] as ConnectionConfig)
+        void openRemoteProject(args[0] as ConnectionConfig)
       }
       // removed: remote-only tabs bound to a removed connection are left
       // open, the user can link another connection from the toolbar
@@ -46,6 +50,7 @@
   const getPods = (connection: ConnectionConfig) => {
     clearError()
     loadingPods.value = true
+    loadingConnectionId.value = connection.id
     window.ipcRenderer.send('client.action', {
       type: 'getPods',
       connection: { ...connection },
@@ -65,17 +70,17 @@
     })
   }
 
-  const openRemoteProject = (connection: ConnectionConfig) => {
-    const tab = tabsStore.addTab({
-      type: 'code',
-      name: connection.name,
+  const openRemoteProject = async (connection: ConnectionConfig) => {
+    const displayName = getKubectlConnectionDisplayName(connection)
+    await openRemoteProjectTab({
+      connection,
+      name: displayName,
       execution: 'kubectl',
-      connectionId: String(connection.id),
+      store: kubectlStore,
+      tabsStore,
+      connectionsStore,
+      sanitize: conn => ({ ...conn, name: displayName }),
     })
-    // Connections are atomic to a project: the new project owns this connection
-    connection.tab_id = tab.id
-    kubectlStore.updateConnection(connection.id, connection)
-    router.push({ name: 'code', params: { id: tab.id } })
     emit('opened')
   }
 
@@ -85,6 +90,7 @@
       return
     }
     loadingPods.value = false
+    loadingConnectionId.value = null
     if (reply.error) {
       error.value = reply.error
       return
@@ -115,21 +121,37 @@
         :key="connection.id"
       >
         <div class="w-full flex items-start">
-          <span class="size-4 rounded-full mt-[1px] shrink-0" :class="[`bg-${connection.color}-500`]"></span>
+          <KubectlIcon
+            class="size-4 mt-[1px] shrink-0"
+            :class="connection.color ? `text-${connection.color}-500` : ''"
+          />
           <div class="flex flex-col ml-2 items-start">
-            <p class="text-xs capitalize">{{ connection.name }}</p>
-            <p class="text-[10px] opacity-40 mt-[1px] truncate w-[300px] text-left">
-              {{ connection.context }}
-              <AutoScrollText v-if="connection.namespace"> · {{ connection.namespace }} </AutoScrollText>
+            <p class="text-xs">{{ getKubectlConnectionDisplayName(connection) }}</p>
+            <p class="text-[10px] opacity-40 mt-[1px] w-[300px] text-left">
+              <AutoScrollText>
+                {{ connection.context }}
+                <template v-if="connection.namespace"> · {{ connection.namespace }}</template>
+              </AutoScrollText>
             </p>
           </div>
         </div>
         <RowActions @edit="edit(connection.id)" @remove="remove(connection.id)">
-          <ArrowPathIcon v-if="connecting === connection.id" class="w-4 h-4 text-green-500 animate-spin" />
+          <PrimaryButton v-if="connecting === connection.id" disabled>
+            <ArrowPathIcon class="w-4 h-4 animate-spin mr-1" />
+            Connect
+          </PrimaryButton>
           <DropDown v-else align="right">
             <template #trigger>
-              <PrimaryButton :disabled="loadingPods" v-tippy="'Select a pod to connect'" @click="getPods(connection)">
-                {{ loadingPods ? 'Loading…' : 'Connect' }}
+              <PrimaryButton
+                :disabled="loadingPods && loadingConnectionId === connection.id"
+                v-tippy="'Select a pod to connect'"
+                @click="getPods(connection)"
+              >
+                <ArrowPathIcon
+                  v-if="loadingPods && loadingConnectionId === connection.id"
+                  class="w-4 h-4 animate-spin mr-1"
+                />
+                {{ loadingPods && loadingConnectionId === connection.id ? 'Loading…' : 'Connect' }}
               </PrimaryButton>
             </template>
             <div class="p-1">
@@ -164,7 +186,7 @@
       </EmptyState>
     </div>
   </div>
-  <KubectlConnectModal ref="connectModal" :id="editId" />
+  <KubectlConnectModal ref="connectModal" :id="editId" :bind-to-current-tab="false" />
 </template>
 
 <style scoped></style>

@@ -2,6 +2,7 @@
   import { onBeforeUnmount, onMounted } from 'vue'
   import { ArrowPathIcon, ServerIcon } from '@heroicons/vue/24/outline'
   import { useSSHStore } from '../stores/ssh'
+  import { useConnectionsStore } from '../stores/connections'
   import { useTabsStore } from '../stores/tabs'
   import { useConnectionView } from '../composables/useConnectionView'
   import PrimaryButton from './PrimaryButton.vue'
@@ -13,11 +14,13 @@
   import ErrorBanner from './ErrorBanner.vue'
   import SSHConnectModal from './modals/SSHConnectModal.vue'
   import events from '../events'
-  import router from '../router'
   import { ConnectReply } from '../../types/client.type'
   import { ConnectionConfig } from '../../types/ssh.type'
+  import { getSSHConnectionDisplayName } from '../../shared/connection-name'
+  import { openRemoteProjectTab } from '../utils/remote-project'
 
   const sshStore = useSSHStore()
+  const connectionsStore = useConnectionsStore()
   const tabsStore = useTabsStore()
 
   const emit = defineEmits(['opened'])
@@ -27,7 +30,7 @@
     connectState: 'connect-ssh',
     emit: (event: string, ...args: any[]) => {
       if (event === 'connected') {
-        openRemoteProject(args[0] as ConnectionConfig)
+        void openRemoteProject(args[0] as ConnectionConfig)
       }
       // removed: remote-only tabs bound to a removed connection are left
       // open, the user can link another connection from the toolbar
@@ -46,17 +49,17 @@
     })
   }
 
-  const openRemoteProject = (connection: ConnectionConfig) => {
-    const tab = tabsStore.addTab({
-      type: 'code',
-      name: connection.name,
+  const openRemoteProject = async (connection: ConnectionConfig) => {
+    const displayName = getSSHConnectionDisplayName(connection)
+    await openRemoteProjectTab({
+      connection,
+      name: displayName,
       execution: 'ssh',
-      connectionId: String(connection.id),
+      store: sshStore,
+      tabsStore,
+      connectionsStore,
+      sanitize: conn => ({ ...conn, name: displayName }),
     })
-    // Connections are atomic to a project: the new project owns this connection
-    connection.tab_id = tab.id
-    sshStore.updateConnection(connection.id, connection)
-    router.push({ name: 'code', params: { id: tab.id } })
     emit('opened')
   }
 
@@ -89,12 +92,17 @@
     <div class="space-y-3 mt-3">
       <div class="flex items-center justify-between" v-for="connection in sshStore.connections" :key="connection.id">
         <button type="button" class="w-full flex items-start" @click="connect(connection)">
-          <span class="size-4 rounded-full mt-[1px] shrink-0" :class="[`bg-${connection.color}-500`]"></span>
+          <ServerIcon
+            class="size-4 mt-[1px] shrink-0"
+            :class="connection.color ? `text-${connection.color}-500` : ''"
+          />
           <div class="flex flex-col ml-2 items-start">
-            <p class="text-xs capitalize">{{ connection.name }}</p>
-            <p class="text-[10px] opacity-40 mt-[1px] truncate w-[300px] text-left">
-              {{ connection.username }}@{{ connection.host }}:{{ connection.port }}
-              <AutoScrollText v-if="connection.path"> · {{ connection.path }} </AutoScrollText>
+            <p class="text-xs">{{ getSSHConnectionDisplayName(connection) }}</p>
+            <p class="text-[10px] opacity-40 mt-[1px] w-[300px] text-left">
+              <AutoScrollText>
+                {{ connection.username }}@{{ connection.host }}:{{ connection.port }}
+                <template v-if="connection.path"> · {{ connection.path }}</template>
+              </AutoScrollText>
             </p>
           </div>
         </button>
@@ -121,7 +129,7 @@
       </EmptyState>
     </div>
   </div>
-  <SSHConnectModal ref="connectModal" :id="editId" />
+  <SSHConnectModal ref="connectModal" :id="editId" :bind-to-current-tab="false" />
 </template>
 
 <style scoped></style>

@@ -9,6 +9,8 @@ import { ConnectionConfig as DockerConnectionConfig } from '../../types/docker.t
 import { ConnectionConfig as KubectlConnectionConfig } from '../../types/kubectl.type'
 import { useSettingsStore } from './settings'
 import { useSSHStore } from './ssh'
+import { useDockerStore } from './docker'
+import { useKubectlStore } from './kubectl'
 import { useVaporStore } from './vapor.ts'
 import { useConnectionsStore } from './connections.ts'
 import { storage, repositoryStorageKeys, toPlain } from '../storage'
@@ -23,6 +25,8 @@ export const useTabsStore = defineStore('tabs', () => {
   const reloadVersion = ref(0)
   const settingsStore = useSettingsStore()
   const sshStore = useSSHStore()
+  const dockerStore = useDockerStore()
+  const kubectlStore = useKubectlStore()
   const vaporStore = useVaporStore()
   const connectionsStore = useConnectionsStore()
 
@@ -210,10 +214,17 @@ export const useTabsStore = defineStore('tabs', () => {
     return null
   }
 
+  const persistTabs = () => {
+    return window.ipcRenderer.invoke('storage:tabs:save-all', toPlain(tabs.value))
+  }
+
   const updateTab = (tab: Tab) => {
     let index = tabs.value.findIndex(t => t.id === tab.id)
+    if (index === -1) {
+      return
+    }
     tabs.value[index] = tab
-    void window.ipcRenderer.invoke('storage:tabs:save-all', toPlain(tabs.value))
+    void persistTabs()
   }
 
   const findTab = (id: number | null = null) => {
@@ -257,8 +268,19 @@ export const useTabsStore = defineStore('tabs', () => {
     }
 
     if (execution === 'docker') {
-      const stored = tab.connection_id ? connectionsStore.getConnection(tab.connection_id) : undefined
+      const stored =
+        (tab.connection_id ? connectionsStore.getConnection(tab.connection_id) : undefined) ??
+        (tab.connection_id
+          ? dockerStore.connections.find(c => String(c.id) === String(tab.connection_id))
+          : undefined) ??
+        connectionsStore.connections.find(
+          c => c.type === 'docker' && c.tab_id != null && Number(c.tab_id) === Number(tab.id)
+        ) ??
+        dockerStore.connections.find(c => c.tab_id != null && Number(c.tab_id) === Number(tab.id))
       if (stored && stored.type === 'docker') {
+        if (!tab.connection_id) {
+          tab.connection_id = String(stored.id)
+        }
         // clone: never persist the embedded ssh credentials on the tab itself
         connection = { ...(stored as DockerConnectionConfig) }
         if (connection.ssh_id) {
@@ -272,15 +294,35 @@ export const useTabsStore = defineStore('tabs', () => {
     }
 
     if (execution === 'ssh') {
-      const stored = tab.connection_id ? connectionsStore.getConnection(tab.connection_id) : undefined
+      const stored =
+        (tab.connection_id ? connectionsStore.getConnection(tab.connection_id) : undefined) ??
+        (tab.connection_id ? sshStore.connections.find(c => String(c.id) === String(tab.connection_id)) : undefined) ??
+        connectionsStore.connections.find(
+          c => c.type === 'ssh' && c.tab_id != null && Number(c.tab_id) === Number(tab.id)
+        ) ??
+        sshStore.connections.find(c => c.tab_id != null && Number(c.tab_id) === Number(tab.id))
       if (stored && stored.type === 'ssh') {
+        if (!tab.connection_id) {
+          tab.connection_id = String(stored.id)
+        }
         connection = stored as SSHConnectionConfig
       }
     }
 
     if (execution === 'kubectl') {
-      const stored = tab.connection_id ? connectionsStore.getConnection(tab.connection_id) : undefined
+      const stored =
+        (tab.connection_id ? connectionsStore.getConnection(tab.connection_id) : undefined) ??
+        (tab.connection_id
+          ? kubectlStore.connections.find(c => String(c.id) === String(tab.connection_id))
+          : undefined) ??
+        connectionsStore.connections.find(
+          c => c.type === 'kubectl' && c.tab_id != null && Number(c.tab_id) === Number(tab.id)
+        ) ??
+        kubectlStore.connections.find(c => c.tab_id != null && Number(c.tab_id) === Number(tab.id))
       if (stored && stored.type === 'kubectl') {
+        if (!tab.connection_id) {
+          tab.connection_id = String(stored.id)
+        }
         connection = stored as KubectlConnectionConfig
       }
     }
@@ -462,6 +504,7 @@ export const useTabsStore = defineStore('tabs', () => {
     scrollPosition,
     setScrollPosition,
     getConnectionConfig,
+    persistTabs,
     reloadFromDb,
     ready,
   }

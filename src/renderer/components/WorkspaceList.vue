@@ -29,6 +29,7 @@
   import NewFolderModal from './modals/NewFolderModal.vue'
   import { Tab } from '../../types/tab.type'
   import { WorkspaceFolder } from '../../types/workspace-folder.type'
+  import { getConnectionDisplayName } from '../../shared/connection-name'
 
   const VISIBLE_LIMIT = 5
   const MORE_STEP = 15
@@ -47,6 +48,17 @@
   const remoteColorClass = (tab: Tab): string => {
     const connection = tab.connection_id ? connectionsStore.getConnection(tab.connection_id) : undefined
     return connection?.color ? `text-${connection.color}-500` : ''
+  }
+
+  const tabDisplayName = (tab: Tab): string => {
+    const trimmed = tab.name?.trim()
+    if (trimmed) return trimmed
+    const connection = tab.connection_id ? connectionsStore.getConnection(tab.connection_id) : undefined
+    if (connection) {
+      const display = getConnectionDisplayName(connection)
+      if (display) return display
+    }
+    return tab.execution || 'Untitled'
   }
 
   // put: '<group>' rejects drops coming from other groups. With `put: true`
@@ -344,7 +356,7 @@
                 <ProjectMenuContext :tab="tab">
                   <ProjectTile
                     :active="isActive(tab)"
-                    :name="tab.name"
+                    :name="tabDisplayName(tab)"
                     expanded
                     sidebar
                     :dragging="isDraggingAny"
@@ -372,7 +384,7 @@
                         class="size-2 rounded-full shrink-0 mr-2"
                         :class="tab.color ? `bg-${tab.color}-500` : 'border border-current opacity-70'"
                       ></span>
-                      <AutoScrollText>{{ tab.name }}</AutoScrollText>
+                      <AutoScrollText>{{ tabDisplayName(tab) }}</AutoScrollText>
                     </span>
                   </ProjectTile>
                 </ProjectMenuContext>
@@ -516,7 +528,7 @@
                           <ProjectMenuContext :tab="tab">
                             <ProjectTile
                               :active="isActive(tab)"
-                              :name="tab.name"
+                              :name="tabDisplayName(tab)"
                               expanded
                               sidebar
                               :dragging="isDraggingAny"
@@ -544,7 +556,7 @@
                                   class="size-2 rounded-full shrink-0 mr-2"
                                   :class="tab.color ? `bg-${tab.color}-500` : 'border border-current opacity-70'"
                                 ></span>
-                                <AutoScrollText>{{ tab.name }}</AutoScrollText>
+                                <AutoScrollText>{{ tabDisplayName(tab) }}</AutoScrollText>
                               </span>
                             </ProjectTile>
                           </ProjectMenuContext>
@@ -626,7 +638,7 @@
                 <ProjectMenuContext :tab="tab">
                   <ProjectTile
                     :active="isActive(tab)"
-                    :name="tab.name"
+                    :name="tabDisplayName(tab)"
                     :key="tab.id"
                     expanded
                     sidebar
@@ -655,7 +667,7 @@
                         class="size-2 rounded-full shrink-0 mr-2"
                         :class="tab.color ? `bg-${tab.color}-500` : 'border border-current opacity-70'"
                       ></span>
-                      <AutoScrollText>{{ tab.name }}</AutoScrollText>
+                      <AutoScrollText>{{ tabDisplayName(tab) }}</AutoScrollText>
                     </span>
                   </ProjectTile>
                 </ProjectMenuContext>

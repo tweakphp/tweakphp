@@ -14,7 +14,7 @@
   import AutoScrollText from './AutoScrollText.vue'
   import RowActions from './interactions/RowActions.vue'
   import DockerConnectModal from './modals/DockerConnectModal.vue'
-  import router from '../router'
+  import { openRemoteProjectTab } from '../utils/remote-project'
   import { ConnectionConfig } from '../../types/docker.type'
 
   const dockerStore = useDockerStore()
@@ -60,25 +60,19 @@
   }
 
   const openRemoteProject = async (connection: ConnectionConfig) => {
-    const tab = tabsStore.addTab({
-      type: 'code',
+    await openRemoteProjectTab({
+      connection,
       name: connection.name || connection.container_name,
       execution: 'docker',
-      connectionId: String(connection.id),
+      store: dockerStore,
+      tabsStore,
+      connectionsStore,
+      sanitize: conn => ({
+        ...conn,
+        ssh: undefined,
+        name: conn.name || conn.container_name,
+      }),
     })
-    // Connections are atomic to a project: persist the docker config for
-    // this project and link it via connection_id
-    const clean: ConnectionConfig = {
-      ...connection,
-      ssh: undefined,
-      name: connection.name || connection.container_name,
-      tab_id: tab.id,
-    }
-    await dockerStore.upsertConnection(clean)
-    await connectionsStore.reload()
-    tab.connection_id = String(clean.id)
-    tabsStore.updateTab(tab)
-    router.push({ name: 'code', params: { id: tab.id } })
     emit('opened')
   }
 
@@ -104,9 +98,11 @@
           <DockerIcon class="size-4 mt-[1px] shrink-0 text-green-500" />
           <div class="flex flex-col ml-2 items-start">
             <p class="text-xs">{{ connection.name || connection.container_name }}</p>
-            <p class="text-[10px] opacity-40 mt-[1px] truncate w-[300px] text-left">
-              {{ hostLabel(connection) }} · {{ connection.working_directory }}
-              <AutoScrollText v-if="connection.user"> · {{ connection.user }} </AutoScrollText>
+            <p class="text-[10px] opacity-40 mt-[1px] w-[300px] text-left">
+              <AutoScrollText>
+                {{ hostLabel(connection) }} · {{ connection.working_directory }}
+                <template v-if="connection.user"> · {{ connection.user }}</template>
+              </AutoScrollText>
             </p>
           </div>
         </button>

@@ -20,7 +20,7 @@
 </script>
 
 <template>
-  <div class="flex gap-1 justify-end space-x-2">
+  <div class="flex items-center gap-1 justify-end space-x-2">
     <SecondaryButton
       class="!p-1 !border-transparent"
       :aria-label="editLabel"
