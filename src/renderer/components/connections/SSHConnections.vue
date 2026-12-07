@@ -7,9 +7,11 @@
   import Divider from '../Divider.vue'
   import SSHConnectModal from '../modals/SSHConnectModal.vue'
   import { ConnectionConfig } from '../../../types/ssh.type'
+  import { getSSHConnectionDisplayName } from '../../../shared/connection-name'
   import { useConnectionView } from '../../composables/useConnectionView'
   import RowActions from '../interactions/RowActions.vue'
   import EmptyState from '../EmptyState.vue'
+  import ErrorBanner from '../ErrorBanner.vue'
   import { computed } from 'vue'
   import { useTabsStore } from '../../stores/tabs'
 
@@ -23,13 +25,14 @@
   )
 
   /* @ts-ignore */
-  const { connectModal, connecting, editId, add, edit, remove } = useConnectionView({
+  const { connectModal, connecting, editId, error, clearError, add, edit, remove } = useConnectionView({
     store: sshStore,
     connectState: 'connect-ssh',
     emit,
   })
 
   const connect = (connection: ConnectionConfig) => {
+    clearError()
     connecting.value = connection.id
     window.ipcRenderer.send('client.connect', {
       connection: { ...connection },
@@ -59,9 +62,9 @@
         <Divider />
         <template v-for="(connection, index) in projectConnections">
           <div class="grid grid-cols-5 gap-2 items-center">
-            <div class="flex items-center">
-              <div class="size-4 rounded-full mr-1" :class="[`bg-${connection.color}-500`]"></div>
-              {{ connection.name }}
+            <div class="flex items-center min-w-0">
+              <div class="size-4 rounded-full mr-1 shrink-0" :class="[`bg-${connection.color}-500`]"></div>
+              <span class="truncate">{{ getSSHConnectionDisplayName(connection) }}</span>
             </div>
             <div>{{ connection.host }}</div>
             <div>{{ connection.port }}</div>
@@ -87,6 +90,7 @@
         </template>
       </div>
       <EmptyState v-if="projectConnections.length === 0" message="No connections yet, click the + button to add one." />
+      <ErrorBanner v-if="error" :error="error" dismissible @dismiss="clearError" />
     </div>
     <SSHConnectModal ref="connectModal" :id="editId" />
   </div>

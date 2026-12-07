@@ -1,26 +1,40 @@
 <script setup lang="ts">
   import TextInput from '../TextInput.vue'
   import { onBeforeUnmount, onMounted, Ref, ref } from 'vue'
+  import { ArrowPathIcon } from '@heroicons/vue/24/outline'
   import SelectInput from '../SelectInput.vue'
+  import SecondaryButton from '../SecondaryButton.vue'
+  import ErrorBanner from '../ErrorBanner.vue'
   import { ConnectionConfig } from '../../../types/kubectl.type'
   import events from '../../events'
   import { useKubectlStore } from '../../stores/kubectl'
   import { ActionReply } from '../../../types/client.type'
+  import { getKubectlConnectionDisplayName } from '../../../shared/connection-name'
   import FormField from './FormField.vue'
   import ColorPickerInput from '../interactions/ColorPickerInput.vue'
   import { useTabsStore } from '../../stores/tabs'
+  import { useConnectionsStore } from '../../stores/connections'
 
   const kubectlStore = useKubectlStore()
   const tabsStore = useTabsStore()
+  const connectionsStore = useConnectionsStore()
   const emit = defineEmits(['done'])
-  const props = defineProps({
-    id: {
-      type: Number,
-      required: false,
-    },
-  })
+  const props = withDefaults(
+    defineProps<{
+      id?: number
+      bindToCurrentTab?: boolean
+    }>(),
+    {
+      id: undefined,
+      bindToCurrentTab: true,
+    }
+  )
   const contexts = ref<string[]>([])
   const namespaces = ref<string[]>([])
+  const errorResponse = ref<unknown>(null)
+  const loadingContexts = ref(false)
+  const loadingNamespaces = ref(false)
+  const lastFailedAction = ref<'getContexts' | 'getNamespaces' | null>(null)
 
   const form: Ref<ConnectionConfig> = ref({
     type: 'kubectl',
@@ -48,6 +62,9 @@
   })
 
   const getContexts = () => {
+    errorResponse.value = null
+    lastFailedAction.value = null
+    loadingContexts.value = true
     window.ipcRenderer.send('client.action', {
       type: 'getContexts',
       connection: { ...form.value },
@@ -55,22 +72,36 @@
   }
 
   const getNamespaces = () => {
+    errorResponse.value = null
+    lastFailedAction.value = null
+    loadingNamespaces.value = true
     window.ipcRenderer.send('client.action', {
       type: 'getNamespaces',
       connection: { ...form.value },
     })
   }
 
-  const save = () => {
-    if (props.id) {
-      kubectlStore.updateConnection(props.id, form.value)
-      emit('done')
+  const retryFailedAction = () => {
+    if (lastFailedAction.value === 'getNamespaces' && form.value.context) {
+      getNamespaces()
       return
     }
-    // Connections are atomic to a project: tag the new connection with
-    // the project that created it
-    form.value.tab_id = tabsStore.current?.id ?? null
-    kubectlStore.addConnection(form.value)
+    getContexts()
+  }
+
+  const save = async () => {
+    const existing = props.id ? kubectlStore.getConnection(props.id) : undefined
+    const payload: ConnectionConfig = {
+      ...form.value,
+      name: getKubectlConnectionDisplayName(form.value),
+      tab_id: props.id
+        ? (existing?.tab_id ?? form.value.tab_id ?? null)
+        : props.bindToCurrentTab
+          ? (tabsStore.current?.id ?? null)
+          : null,
+    }
+    await kubectlStore.upsertConnection(payload)
+    await connectionsStore.reload()
     emit('done')
   }
 
@@ -78,17 +109,30 @@
 
   const actionReply = (e: any) => {
     const reply = e.detail as ActionReply
+    if (reply.type !== 'getContexts' && reply.type !== 'getNamespaces') {
+      return
+    }
+    if (reply.type === 'getContexts') {
+      loadingContexts.value = false
+    }
+    if (reply.type === 'getNamespaces') {
+      loadingNamespaces.value = false
+    }
     if (reply.error) {
-      alert(reply.error)
+      errorResponse.value = reply.error
+      lastFailedAction.value = reply.type
       return
     }
 
+    errorResponse.value = null
+    lastFailedAction.value = null
+
     if (reply.type === 'getContexts') {
-      contexts.value = reply.result
+      contexts.value = reply.result || []
     }
 
     if (reply.type === 'getNamespaces') {
-      namespaces.value = reply.result
+      namespaces.value = reply.result || []
     }
   }
 
@@ -107,12 +151,28 @@
         </div>
       </FormField>
       <FormField label="Context" divider>
-        <SelectInput id="context" v-model="form.context" placeholder="Select context" @change="getNamespaces()">
-          <option v-for="context in contexts" :value="context" :key="`context-${context}`">{{ context }}</option>
-        </SelectInput>
+        <div class="flex gap-2 items-center">
+          <div class="w-full">
+            <SelectInput id="context" v-model="form.context" placeholder="Select context" @change="getNamespaces()">
+              <option v-for="context in contexts" :value="context" :key="`context-${context}`">{{ context }}</option>
+            </SelectInput>
+          </div>
+          <SecondaryButton
+            type="button"
+            v-tippy="{ content: 'Refresh contexts' }"
+            :disabled="loadingContexts"
+            @click="getContexts"
+          >
+            <ArrowPathIcon class="size-4" :class="{ 'animate-spin': loadingContexts }" />
+          </SecondaryButton>
+        </div>
       </FormField>
       <FormField label="Namespace" divider>
-        <SelectInput id="namespace" v-model="form.namespace" placeholder="Select namespace">
+        <SelectInput
+          id="namespace"
+          v-model="form.namespace"
+          :placeholder="loadingNamespaces ? 'Loading namespaces…' : 'Select namespace'"
+        >
           <option v-for="namespace in namespaces" :value="namespace" :key="`namespace-${namespace}`">
             {{ namespace }}
           </option>
@@ -122,6 +182,17 @@
         <TextInput class="w-full" id="path" v-model="form.path" placeholder="/var/www" />
       </FormField>
     </form>
+    <ErrorBanner v-if="errorResponse" :error="errorResponse" class="mt-3" dismissible @dismiss="errorResponse = null">
+      <template v-if="lastFailedAction" #actions>
+        <button
+          type="button"
+          class="text-[11px] font-medium text-red-600/80 dark:text-red-300/80 hover:text-red-600 dark:hover:text-red-200 underline underline-offset-2 cursor-pointer transition"
+          @click="retryFailedAction"
+        >
+          Retry
+        </button>
+      </template>
+    </ErrorBanner>
   </div>
 </template>
 

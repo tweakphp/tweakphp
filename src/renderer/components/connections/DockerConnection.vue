@@ -1,6 +1,6 @@
 <script setup lang="ts">
   import Container from '../Container.vue'
-  import { onMounted, ref, onBeforeUnmount } from 'vue'
+  import { computed, onMounted, ref, onBeforeUnmount } from 'vue'
   import ArrowPathIcon from '../icons/ArrowPathIcon.vue'
   import { useTabsStore } from '../../stores/tabs.ts'
   import SelectInput from '../SelectInput.vue'
@@ -15,16 +15,30 @@
   import SSHConnectModal from '../modals/SSHConnectModal.vue'
   import eventBus from '../../events'
   import FormField from '../forms/FormField.vue'
+  import ErrorBanner from '../ErrorBanner.vue'
 
   const tabsStore = useTabsStore()
   const sshStore = useSSHStore()
   const dockerStore = useDockerStore()
   const connectionsStore = useConnectionsStore()
   const emit = defineEmits(['connected'])
+  const props = defineProps({
+    // Prefill the form from the current tab's docker config (toolbar usage).
+    // The new-project modal disables it: the form must not inherit the
+    // docker config of an unrelated local project.
+    prefillFromCurrentTab: {
+      type: Boolean,
+      default: true,
+    },
+    id: {
+      type: Number,
+      default: undefined,
+    },
+  })
 
   const loading = ref<boolean>(false)
   const containers = ref<{ id: string; name: string; image: string }[]>([])
-  const errorResponse = ref<string | null>(null)
+  const errorResponse = ref<unknown>(null)
   const phpVersion = ref<string | null>(null)
   const form = ref<ConnectionConfig>({
     type: 'docker',
@@ -42,16 +56,23 @@
   const connecting = ref(false)
   let recheckSelection = false
 
+  const connectState = computed(() => {
+    if (props.prefillFromCurrentTab) return 'connect-docker'
+    return props.id ? 'edit-docker' : 'create-docker'
+  })
+
   const connect = () => {
+    errorResponse.value = null
     const index = containers.value.findIndex(c => c.name === form.value.container_name)
 
     if (index === -1) {
-      alert('Select a container first.')
+      errorResponse.value = 'Select a container first.'
+      document.getElementById('docker-containers')?.focus()
       return
     }
 
-    if (form.value.working_directory === '') {
-      alert('Working directory is required.')
+    if (form.value.working_directory.trim() === '') {
+      errorResponse.value = 'Working directory is required.'
       document.getElementById('work_directory')?.focus()
       return
     }
@@ -60,7 +81,7 @@
     window.ipcRenderer.send('client.connect', {
       connection: getConnection(),
       data: {
-        state: 'connect-docker',
+        state: connectState.value,
         setup: true,
       },
     })
@@ -68,20 +89,25 @@
 
   const connectReply = async (e: any) => {
     const reply = e.detail as ConnectReply
-    if (reply.data?.state !== 'connect-docker') {
+    if (reply.data?.state !== connectState.value) {
       return
     }
-    if (reply.error) {
-      errorResponse.value = reply.error
+    connecting.value = false
+    if (reply.error || !reply.connected) {
+      errorResponse.value = reply.error || 'Failed to connect to the Docker container.'
       return
     }
-    errorResponse.value = ''
-    let tab = tabsStore.getCurrent()
+    errorResponse.value = null
+    const connected = reply.connection as ConnectionConfig
+    connected.ssh = undefined
+    connected.name = connected.container_name
+
+    // Toolbar usage: the docker connection is bound to the current project.
+    // The new-project modal disables binding: it stores the connection and
+    // lets the parent open or update the saved connection entry.
+    const tab = props.prefillFromCurrentTab ? tabsStore.getCurrent() : undefined
     if (tab) {
-      const connected = reply.connection as ConnectionConfig
-      connected.ssh = undefined
       connected.id = matchingDockerConnectionId(connected) ?? Date.now()
-      connected.name = connected.container_name
       // Connections are atomic to a project: the docker connection belongs to this project
       connected.tab_id = tab.id
       form.value = connected
@@ -94,8 +120,18 @@
       tab.execution = 'docker'
       tab.connection_id = String(connected.id)
       tabsStore.updateTab(tab)
+    } else {
+      const existing = props.id ? dockerStore.getConnection(props.id) : undefined
+      connected.id = props.id ?? Date.now()
+      connected.tab_id = existing?.tab_id ?? null
+      await dockerStore.upsertConnection(connected)
+      await connectionsStore.reload()
     }
-    emit('connected')
+
+    form.value = connected
+    // the parent decides what to do with the config: it is already bound to
+    // the current tab above, or used to create a remote-only project
+    emit('connected', JSON.parse(JSON.stringify(connected)))
   }
 
   // Reuse the stored connection id when reconnecting to the same
@@ -136,6 +172,7 @@
 
   const fetchContainers = () => {
     loading.value = true
+    errorResponse.value = null
 
     window.ipcRenderer.send('client.action', {
       connection: getConnection(),
@@ -145,6 +182,7 @@
 
   const getPHPVersion = () => {
     loading.value = true
+    errorResponse.value = null
     phpVersion.value = ''
 
     window.ipcRenderer.send('client.action', {
@@ -155,6 +193,9 @@
 
   const actionReply = (e: any) => {
     const reply = e.detail as ActionReply
+    if (!(reply.type in actionReplyHandlers)) {
+      return
+    }
     loading.value = false
     if (reply.error) {
       errorResponse.value = reply.error
@@ -163,7 +204,7 @@
       }
       return
     }
-    errorResponse.value = ''
+    errorResponse.value = null
     actionReplyHandlers[reply.type as keyof typeof actionReplyHandlers](reply.result)
   }
 
@@ -195,18 +236,26 @@
   }
 
   onMounted(() => {
-    fetchContainers()
-
-    // Prefill from the project's stored docker connection (connection_id)
-    const currentTab = tabsStore.getCurrent()
-    const stored =
-      currentTab?.connection_id != null
-        ? dockerStore.connections.find(c => String(c.id) === currentTab.connection_id)
-        : undefined
-    if (stored) {
-      form.value = { ...stored }
+    if (props.id) {
+      const stored = dockerStore.getConnection(props.id)
+      if (stored) {
+        form.value = { ...stored, ssh_id: stored.ssh_id ?? 0 }
+      }
+    } else if (props.prefillFromCurrentTab) {
+      // Prefill from the project's stored docker connection (connection_id).
+      // The new-project modal disables it: the form must not inherit the
+      // docker config of an unrelated local project.
+      const currentTab = tabsStore.getCurrent()
+      const stored =
+        currentTab?.connection_id != null
+          ? dockerStore.connections.find(c => String(c.id) === currentTab.connection_id)
+          : undefined
+      if (stored) {
+        form.value = { ...stored, ssh_id: stored.ssh_id ?? 0 }
+      }
     }
 
+    fetchContainers()
     selectDockerContainer()
 
     eventBus.addEventListener('client.connect.reply', connectReply)
@@ -284,9 +333,17 @@
           <TextInput class="w-full" placeholder="e.g. sail" id="docker_user" v-model="form.user" />
         </FormField>
 
-        <div class="mt-2">
-          <span v-text="errorResponse" class="text-xs text-red-500"></span>
-        </div>
+        <ErrorBanner v-if="errorResponse" :error="errorResponse" dismissible @dismiss="errorResponse = null">
+          <template #actions>
+            <button
+              type="button"
+              class="text-[11px] font-medium text-red-600/80 dark:text-red-300/80 hover:text-red-600 dark:hover:text-red-200 underline underline-offset-2 cursor-pointer transition"
+              @click="refreshContainers"
+            >
+              Retry
+            </button>
+          </template>
+        </ErrorBanner>
       </div>
     </div>
     <SSHConnectModal ref="sshConnectModal" title="Add SSH Host" />

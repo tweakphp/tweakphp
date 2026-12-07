@@ -15,6 +15,7 @@
   import StackedOutput from '../components/StackedOutput.vue'
   import { useLoadersStore } from '../stores/loaders'
   import { useCodeExecution } from '../composables/useCodeExecution'
+  import { isRemoteOnly } from '../stores/tabs'
   import { joinResultOutputs, visibleResults } from '../utils/output'
   import { useSnippetsStore } from '../stores/snippets'
   import { handleProjectShortcut } from '../utils/project-shortcuts'
@@ -153,7 +154,10 @@
   )
 
   const getInfo = () => {
-    vaporRequestEnvironmentTab()
+    // Vapor environments are discovered from the local project path
+    if (tab.value.path) {
+      vaporRequestEnvironmentTab()
+    }
     let connection = tabsStore.getConnectionConfig(tab.value)
     const { loader } = tab.value
     const loaderCode = getLoader(loader ?? '')
@@ -209,7 +213,8 @@
       return
     }
 
-    const requiresLocalPhp = (tab.value.execution || 'local') === 'local'
+    // remote-only projects run PHP on the server, a local PHP binary is not needed
+    const requiresLocalPhp = (tab.value.execution || 'local') === 'local' && !isRemoteOnly(tab.value)
     if (requiresLocalPhp && !(settingsStore.settings.php ?? '').trim()) {
       await router.replace({ name: 'settings', query: { missingPhp: '1' } })
       await nextTick()
@@ -254,13 +259,22 @@
     }
   )
 
-  watch([() => tab.value.execution, () => tab.value.loader, () => tab.value.type, () => tab.value.path], async () => {
-    if (!isMountedReady) {
-      return
+  watch(
+    [
+      () => tab.value.execution,
+      () => tab.value.connection_id,
+      () => tab.value.loader,
+      () => tab.value.type,
+      () => tab.value.path,
+    ],
+    async () => {
+      if (!isMountedReady) {
+        return
+      }
+      await nextTick()
+      getInfo()
     }
-    await nextTick()
-    getInfo()
-  })
+  )
 
   const setCurrentTab = async (t: Tab) => {
     tabsStore.setCurrent(t)
