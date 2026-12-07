@@ -3,9 +3,7 @@ import { base64Encode } from '../utils/base64-encode'
 import { SSH } from '../utils/ssh'
 import { RemoteClient } from './client.remote'
 import { buildPosixCommand, quotePosixShellArg } from '../utils/shell'
-import { buildPosixStopScript, parseProcessStatus, processStatusPhp, StopSignal } from '../utils/stop-command'
 import { getSettings } from '../settings'
-import { STOP_TIMEOUT_MS } from '../utils/timeouts'
 
 const queryLogArg = () => {
   const { queryLog, outputMode } = getSettings()
@@ -63,34 +61,6 @@ export class SSHClient extends RemoteClient {
 
   async remoteExecStream(command: string, onData: (chunk: string) => void): Promise<void> {
     return this.ssh.execStream(command, onData)
-  }
-
-  preserveTransportOnStop(): boolean {
-    return true
-  }
-
-  async checkProcess(pid: number) {
-    const command = buildPosixCommand('php', ['-r', processStatusPhp(pid, this.executionToken)])
-    return parseProcessStatus(await this.ssh.exec(command, STOP_TIMEOUT_MS))
-  }
-
-  async stop(pid?: number, signal: StopSignal = 'TERM'): Promise<void> {
-    if (!pid) {
-      this.ssh.interrupt()
-      return
-    }
-    try {
-      // identity check + kill run as one command on the remote host
-      const script = buildPosixStopScript(pid, `--tweakphp-run=${this.executionToken}`, signal)
-      await this.ssh.exec(script, STOP_TIMEOUT_MS)
-    } catch (error) {
-      console.error('Failed to stop the remote PHP process', error)
-      this.ssh.interrupt()
-    }
-  }
-
-  isRunning(): boolean {
-    return this.ssh.hasActiveStream()
   }
 
   async remoteUploadFile(localPath: string, remotePath: string): Promise<void> {

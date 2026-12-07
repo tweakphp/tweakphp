@@ -9,7 +9,6 @@
   import { History } from '../../types/history.type'
   import TextInput from './TextInput.vue'
   import SecondaryButton from './SecondaryButton.vue'
-  import PrimaryButton from './PrimaryButton.vue'
   import EmptyState from './EmptyState.vue'
   import router from '../router'
 
@@ -61,7 +60,7 @@
 <template>
   <div class="mt-3 w-full mx-auto">
     <div class="flex items-center justify-between">
-      <TextInput id="filter" placeholder="Filter projects" v-model="filter" data-autofocus />
+      <TextInput id="filter" placeholder="Filter projects" v-model="filter" />
       <SecondaryButton @click="openProject">Open folder</SecondaryButton>
     </div>
     <Divider class="mt-3" />
@@ -78,9 +77,10 @@
           class="!p-1 !border-transparent"
           @click="removeHistory(h)"
         >
-          <TrashIcon class="size-4" />
+          <SecondaryButton without-border>
+            <TrashIcon class="size-4" />
+          </SecondaryButton>
         </SecondaryButton>
-        <PrimaryButton class="ml-2" @click="addTab(h)"> Open </PrimaryButton>
       </div>
       <div v-if="history.length === 0">
         <EmptyState message="No projects found" />

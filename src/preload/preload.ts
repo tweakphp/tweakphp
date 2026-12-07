@@ -12,7 +12,6 @@ export interface IpcRenderer {
 export interface PlatformInfo {
   getPlatform: () => NodeJS.Platform
   getLspPort: () => Number
-  getTempDir: () => string
   isDev: () => boolean
 }
 
@@ -65,7 +64,6 @@ contextBridge.exposeInMainWorld('ipcRenderer', ipcRendererHandler)
 contextBridge.exposeInMainWorld('platformInfo', {
   getPlatform: () => os.platform(),
   getLspPort: () => parseInt(process.env.VITE_LSP_WEBSOCKET_PORT || '54331', 10),
-  getTempDir: () => os.tmpdir(),
   isDev: () => process.env.NODE_ENV === 'development',
 })
 

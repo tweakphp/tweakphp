@@ -1,12 +1,12 @@
 <script setup lang="ts">
   import { RouterLink, RouterView } from 'vue-router'
   import { useColorSchemeStore } from './stores/color-scheme'
-  import { ArchiveBoxIcon, CogIcon, InformationCircleIcon, ServerIcon } from '@heroicons/vue/24/outline'
+  import { ArchiveBoxIcon, CogIcon, InformationCircleIcon } from '@heroicons/vue/24/outline'
   import SidebarItem from './components/SidebarItem.vue'
   import TitleBar from './components/TitleBar.vue'
   import WorkspaceList from './components/WorkspaceList.vue'
   import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-  import { useTabsStore, isRemoteOnly } from './stores/tabs'
+  import { useTabsStore } from './stores/tabs'
   import { useHistoryStore } from './stores/history'
   import router from './router/index'
   import events from './events'
@@ -19,10 +19,8 @@
   } from '@codingame/monaco-vscode-configuration-service-override'
   import { useUpdateStore } from './stores/update'
   import { UpdateInfo } from 'electron-updater'
-  import { initExecutionEvents } from './stores/execution-events'
   import ArchiveConfirmModal from './components/modals/ArchiveConfirmModal.vue'
   import NewProjectModal from './components/modals/NewProjectModal.vue'
-  import PhpPathModal from './components/modals/PhpPathModal.vue'
   import SaveSnippetModal from './components/modals/SaveSnippetModal.vue'
 
   const colorSchemeStore = useColorSchemeStore()
@@ -55,11 +53,6 @@
   const handleLspReconnect = () => {
     window.ipcRenderer.send('lsp.restart')
   }
-
-  // Remote-only projects have no local code, so the LSP (which indexes the
-  // local workspace) cannot run for them: show a neutral indicator instead
-  // of the misleading "disconnected" one.
-  const isRemoteProject = computed(() => isRemoteOnly(tabStore.current))
 
   const tabInfo = computed(() => {
     const info = tabStore.current?.info
@@ -172,9 +165,6 @@
 
   onMounted(async () => {
     colorSchemeSetup()
-    // route execution stream events and replies per-tab from a global place,
-    // so runs keep processing when the user switches tabs
-    initExecutionEvents()
     let media = window.matchMedia('(prefers-color-scheme: dark)')
     media.addEventListener('change', () => {
       colorSchemeStore.change()
@@ -325,19 +315,7 @@
                 </RouterLink>
               </div>
               <div v-if="!isUtilityPage" class="flex items-center justify-center gap-2">
-                <div
-                  v-if="isRemoteProject"
-                  class="flex items-center opacity-50"
-                  v-tippy="'LSP is not available for remote-only projects'"
-                >
-                  <ServerIcon class="size-4" />
-                </div>
-                <div
-                  v-else
-                  class="flex items-center cursor-pointer"
-                  v-tippy="lspStatusTooltip"
-                  @click="handleLspReconnect"
-                >
+                <div class="flex items-center cursor-pointer" v-tippy="lspStatusTooltip" @click="handleLspReconnect">
                   <div
                     class="rounded-full size-4"
                     :class="{
@@ -392,6 +370,5 @@
     <NewProjectModal ref="newProjectModal" />
     <ArchiveConfirmModal />
     <SaveSnippetModal />
-    <PhpPathModal />
   </div>
 </template>

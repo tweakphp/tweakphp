@@ -6,7 +6,6 @@ vi.mock('../utils/kubectl', () => {
     Kubectl: class {
       exec = vi.fn()
       execStream = vi.fn()
-      kill = vi.fn()
       uploadFile = vi.fn()
       getContexts = vi.fn()
       getNamespaces = vi.fn()
@@ -63,7 +62,6 @@ describe('KubectlClient', () => {
       client_path: '/root/.tweakphp/client-8.3.phar',
     } as any
     const client = new KubectlClient(conn)
-    vi.spyOn(client as any, 'provisionStreamingClient').mockResolvedValue(undefined)
     mockKubectlInstance = (client as any).kubectl
     mockKubectlInstance.execStream.mockImplementation(async (_command: string, _connection: any, onData: any) => {
       onData('TWEAKPHP_STR')
@@ -74,61 +72,13 @@ describe('KubectlClient', () => {
     await client.executeStreaming('echo 1;', undefined, event => events.push(event))
 
     expect(mockKubectlInstance.execStream).toHaveBeenCalledWith(
-      expect.stringMatching(/execute-stream [^ ]+ --query-log=false --tweakphp-run=[a-f0-9]{32}$/),
+      expect.stringMatching(/execute-stream [^ ]+ --query-log=false$/),
       conn,
       expect.any(Function),
       60_000,
-      expect.any(Function),
-      undefined
+      expect.any(Function)
     )
     expect(events).toEqual([{ type: 'statement.started', index: 0, line: 1, code: 'echo 1;' }])
-  })
-
-  it('stops a remote PHP process by pid inside the pod', async () => {
-    const conn = { type: 'kubectl', path: '/app', namespace: 'default', pod: 'my-pod' } as any
-    const client = new KubectlClient(conn)
-    mockKubectlInstance = (client as any).kubectl
-    mockKubectlInstance.kill.mockResolvedValue(undefined)
-
-    await client.stop(4321)
-
-    expect(mockKubectlInstance.kill).toHaveBeenCalledWith(4321, conn, 'TERM', `--tweakphp-run=${client.executionToken}`)
-  })
-
-  it('passes the phar basename and the signal to the pod kill', async () => {
-    const conn = {
-      type: 'kubectl',
-      path: '/app',
-      namespace: 'default',
-      pod: 'my-pod',
-      client_path: '/srv/client-8.2.phar',
-    } as any
-    const client = new KubectlClient(conn)
-    mockKubectlInstance = (client as any).kubectl
-    mockKubectlInstance.kill.mockResolvedValue(undefined)
-
-    await client.stop(4321, 'KILL')
-
-    expect(mockKubectlInstance.kill).toHaveBeenCalledWith(4321, conn, 'KILL', `--tweakphp-run=${client.executionToken}`)
-  })
-
-  it('does not attempt a remote kill when no pid is known', async () => {
-    const client = new KubectlClient({ type: 'kubectl', path: '/app', namespace: 'default', pod: 'my-pod' } as any)
-    mockKubectlInstance = (client as any).kubectl
-
-    await client.stop()
-
-    expect(mockKubectlInstance.kill).not.toHaveBeenCalled()
-  })
-
-  it('survives a failing remote kill', async () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const client = new KubectlClient({ type: 'kubectl', path: '/app', namespace: 'default', pod: 'my-pod' } as any)
-    mockKubectlInstance = (client as any).kubectl
-    mockKubectlInstance.kill.mockRejectedValue(new Error('pod gone'))
-
-    await expect(client.stop(4321)).resolves.toBeUndefined()
-    consoleError.mockRestore()
   })
 
   it('executes code with the query log flag', async () => {

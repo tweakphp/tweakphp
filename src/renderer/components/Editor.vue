@@ -21,7 +21,6 @@
   import ToastAlert from '@/components/ToastAlert.vue'
   import events from '../events'
   import { normalizedSnippetLength } from '../utils/snippet-insertion'
-  import { buildLanguageServerInitializationOptions, isWslWorkspacePath } from '../utils/language-server'
 
   const settingsStore = useSettingsStore()
   const lspStore = useLspStore()
@@ -129,25 +128,14 @@
     installThemes()
 
     if (editorContainer.value) {
-      const s = settingsStore.settings
-      const isOutput = props.language === 'output'
-      const fontSize = isOutput ? s.outputFontSize : s.editorFontSize
-      const wordWrap = isOutput ? s.outputWordWrap : s.editorWordWrap
-      const lineNumbers = isOutput ? s.outputLineNumbers : s.editorLineNumbers
-      const indentGuides = isOutput ? s.outputIndentGuides : s.editorIndentGuides
-
       editor = monaco.editor.create(editorContainer.value, {
         model: null,
         readOnly: props.readonly,
-        fontSize,
+        fontSize: settingsStore.settings.editorFontSize,
         minimap: {
           enabled: false,
         },
-        wordWrap: wordWrap as 'on' | 'off' | 'wordWrapColumn' | 'bounded',
-        lineNumbers: lineNumbers === 'off' ? 'off' : 'on',
-        guides: {
-          indentation: indentGuides !== 'off',
-        },
+        wordWrap: settingsStore.settings.editorWordWrap as 'on' | 'off' | 'wordWrapColumn' | 'bounded',
         theme: settingsStore.settings.theme,
         stickyScroll: {
           enabled: false,
@@ -263,9 +251,7 @@
         vimMode.value = initVimMode(editor)
       }
 
-      // remote-only projects have no local path: fall back to a stable
-      // virtual folder so the model URI is still unique per editor
-      const file = `${props.path ?? 'remote'}/${props.editorId}.${props.language}`
+      const file = `${props.path}/${props.editorId}.${props.language}`
 
       editorModel = monaco.editor.getModel(monaco.Uri.file(file))
       if (!editorModel) {
@@ -306,7 +292,7 @@
       emit('cursor-change', editor.getPosition())
       emit('ready')
 
-      if (!props.readonly && props.path && props.language === 'php' && !isWslWorkspacePath(props.path)) {
+      if (window.platformInfo.getPlatform() !== 'win32' && !props.readonly && props.path && props.language === 'php') {
         connectionInterval = setInterval(async () => {
           if (connectionPending || disposed) return
           connectionPending = true
@@ -328,7 +314,7 @@
     disposed = true
     if (connectionInterval) clearInterval(connectionInterval)
     for (const socket of sockets) socket.close()
-    if (props.language === 'php' && !props.readonly && props.path && !isWslWorkspacePath(props.path)) {
+    if (props.language === 'php' && !props.readonly && props.path && window.platformInfo.getPlatform() !== 'win32') {
       lspStore.setDisconnected()
     }
 
@@ -467,12 +453,26 @@
           name: 'workspace-' + props.editorId,
           uri: monaco.Uri.file(workspacePath),
         },
-        initializationOptions: buildLanguageServerInitializationOptions({
-          languageServer: settingsStore.settings.languageServer,
-          workspacePath: `${props.path}`,
-          tempDir: window.platformInfo.getTempDir(),
-          intelephenseLicenseKey: settingsStore.settings.intelephenseLicenseKey,
-        }),
+        initializationOptions: {
+          storagePath:
+            (window.platformInfo.getPlatform() !== 'win32'
+              ? '/tmp/tweakphp-intelephense-'
+              : 'C:/Temp/tweakphp-intelephense-') + encodeURIComponent(workspacePath || ''),
+          licenceKey: settingsStore.settings.intelephenseLicenseKey || undefined,
+          environment: workspacePath,
+          clearCache: true,
+          files: {
+            maxSize: 100_000_000,
+            exclude: [
+              '**/.git/**',
+              '**/CVS/**',
+              '**/.DS_Store/**',
+              '**/node_modules/**',
+              '**/vendor/**/{Tests,tests}/**',
+              '**/vendor/**/vendor/**',
+            ],
+          },
+        },
         errorHandler: {
           error: () => ({ action: ErrorAction.Continue }),
           closed: () => ({ action: CloseAction.DoNotRestart }),

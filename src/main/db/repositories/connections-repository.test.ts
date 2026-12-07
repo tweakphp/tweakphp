@@ -45,16 +45,4 @@ describe('ConnectionsRepository vapor ownership', () => {
 
     expect(saved.tab_id).toBeNull()
   })
-
-  it('falls back to username@host when saving an ssh connection without a name', () => {
-    const saved = repo.saveConnection({
-      type: 'ssh',
-      id: 77,
-      name: '',
-      username: 'deploy',
-      host: '10.0.0.5',
-    })
-
-    expect(saved.name).toBe('deploy@10.0.0.5')
-  })
 })

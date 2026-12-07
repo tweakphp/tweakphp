@@ -1,10 +1,8 @@
 import { ConnectionConfig } from '../../types/kubectl.type'
-import { ChildProcess } from 'child_process'
 import { base64Encode } from '../utils/base64-encode'
 import { Kubectl } from '../utils/kubectl'
 import { RemoteClient } from './client.remote'
 import { buildPosixCommand } from '../utils/shell'
-import { parseProcessStatus, processStatusPhp, StopSignal } from '../utils/stop-command'
 import { getSettings } from '../settings'
 
 const queryLogArg = () => {
@@ -27,28 +25,9 @@ export default class KubectlClient extends RemoteClient {
   async remoteExecStream(
     command: string,
     onData: (chunk: string) => void,
-    hasStreamedOutput?: () => boolean,
-    onChild?: (child: ChildProcess) => void
+    hasStreamedOutput?: () => boolean
   ): Promise<void> {
-    await this.kubectl.execStream(command, this.connection, onData, this.executionTimeout, hasStreamedOutput, onChild)
-  }
-
-  preserveTransportOnStop(): boolean {
-    return true
-  }
-
-  async checkProcess(pid: number) {
-    const command = buildPosixCommand('php', ['-r', processStatusPhp(pid, this.executionToken)])
-    return parseProcessStatus(await this.kubectl.exec(command, this.connection, 5000))
-  }
-
-  async stop(pid?: number, signal: StopSignal = 'TERM'): Promise<void> {
-    if (!pid) return
-    try {
-      await this.kubectl.kill(pid, this.connection, signal, `--tweakphp-run=${this.executionToken}`)
-    } catch (error) {
-      console.error('Failed to stop the remote PHP process', error)
-    }
+    await this.kubectl.execStream(command, this.connection, onData, this.executionTimeout, hasStreamedOutput)
   }
 
   execute(code: string, loader?: string, projectPath?: string): Promise<string> {

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain } from 'electron'
 import path, { join } from 'path'
 import log from 'electron-log/main'
 
@@ -19,43 +19,23 @@ import { initStorageIpc } from './ipc/storage-ipc.ts'
 import url from 'url'
 
 import { fixPath } from './utils/fix-path.ts'
+import { isWindows } from './system/platform.ts'
 import { AiCompletion } from './tools/ai-completion.ts'
 import { Tab } from '../types/tab.type.ts'
 import { initLogger } from './utils/logger.ts'
-
-Object.assign(console, log.functions)
-
-initLogger(log, settings.settingsDir, 7)
 
 runMigrations()
 initStorageIpc()
 
 fixPath()
 
+Object.assign(console, log.functions)
+
+initLogger(log, settings.settingsDir, 7)
+
 dotenv.config()
 
 export let window: BrowserWindow
-
-const RESIZE_SAVE_DEBOUNCE_MS = 300
-let resizeSaveTimer: NodeJS.Timeout | null = null
-
-const saveWindowSize = () => {
-  if (!window || window.isDestroyed()) return
-  const [width, height] = window.getSize()
-  settings.setSettings({
-    ...settings.getSettings(),
-    windowWidth: width,
-    windowHeight: height,
-  })
-}
-
-const flushPendingWindowSizeSave = () => {
-  if (resizeSaveTimer) {
-    clearTimeout(resizeSaveTimer)
-    resizeSaveTimer = null
-    saveWindowSize()
-  }
-}
 
 const createMainWindow = async () => {
   window = new BrowserWindow({
@@ -86,7 +66,7 @@ const createMainWindow = async () => {
       window.once('show', async () => {
         setTimeout(async () => {
           await laravel.init(window)
-          await lsp.init()
+          !isWindows() && (await lsp.init())
           await updater.checkForUpdates()
         }, 1500)
       })
@@ -100,7 +80,6 @@ const createMainWindow = async () => {
   })
 
   window.on('close', (): void => {
-    flushPendingWindowSizeSave()
     window.webContents.send('ssh.disconnect')
   })
 
@@ -109,13 +88,12 @@ const createMainWindow = async () => {
   })
 
   window.on('resize', (): void => {
-    if (resizeSaveTimer) {
-      clearTimeout(resizeSaveTimer)
-    }
-    resizeSaveTimer = setTimeout(() => {
-      resizeSaveTimer = null
-      saveWindowSize()
-    }, RESIZE_SAVE_DEBOUNCE_MS)
+    const [width, height] = window.getSize()
+    settings.setSettings({
+      ...settings.getSettings(),
+      windowWidth: width,
+      windowHeight: height,
+    })
   })
 
   const isDev: boolean = process.env.NODE_ENV === 'development'
@@ -152,15 +130,8 @@ const initializeModules = async () => {
 }
 
 app.whenReady().then(async () => {
-  try {
-    await createMainWindow()
-    await initializeModules()
-  } catch (error) {
-    console.error('Failed to start TweakPHP:', error)
-    const message = error instanceof Error ? error.message : String(error)
-    dialog.showErrorBox('TweakPHP failed to start', message)
-    app.exit(1)
-  }
+  await createMainWindow()
+  await initializeModules()
 })
 
 app.on('window-all-closed', () => {

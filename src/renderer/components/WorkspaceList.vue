@@ -1,24 +1,12 @@
 <script setup lang="ts">
   import { computed, reactive, ref, watch } from 'vue'
-  import {
-    ArrowPathIcon,
-    ChevronDownIcon,
-    FolderIcon,
-    FolderOpenIcon,
-    PlusIcon,
-    ServerIcon,
-    StarIcon,
-  } from '@heroicons/vue/24/outline'
+  import { ChevronDownIcon, FolderIcon, FolderOpenIcon, PlusIcon, StarIcon } from '@heroicons/vue/24/outline'
   import draggable from 'vuedraggable'
   import { whenever } from '@vueuse/core'
-  import { useTabsStore, isRemoteOnly } from '../stores/tabs'
-  import { useConnectionsStore } from '../stores/connections'
-  import DockerIcon from './icons/DockerIcon.vue'
-  import KubectlIcon from './icons/KubectlIcon.vue'
+  import { useTabsStore } from '../stores/tabs'
   import { useFoldersStore } from '../stores/folders'
   import { useSectionsStore } from '../stores/sections'
   import { useSettingsStore } from '../stores/settings'
-  import { useExecuteStore } from '../stores/execute'
   import SecondaryButton from './SecondaryButton.vue'
   import router from '../router'
   import events from '../events'
@@ -29,7 +17,6 @@
   import NewFolderModal from './modals/NewFolderModal.vue'
   import { Tab } from '../../types/tab.type'
   import { WorkspaceFolder } from '../../types/workspace-folder.type'
-  import { getConnectionDisplayName } from '../../shared/connection-name'
 
   const VISIBLE_LIMIT = 5
   const MORE_STEP = 15
@@ -40,26 +27,6 @@
   const foldersStore = useFoldersStore()
   const sectionsStore = useSectionsStore()
   const settingsStore = useSettingsStore()
-  const connectionsStore = useConnectionsStore()
-  const executeStore = useExecuteStore()
-
-  // Colored icon shown on remote-only project tiles, using the color of the
-  // connection the project is bound to (ssh/kubectl; docker has no color)
-  const remoteColorClass = (tab: Tab): string => {
-    const connection = tab.connection_id ? connectionsStore.getConnection(tab.connection_id) : undefined
-    return connection?.color ? `text-${connection.color}-500` : ''
-  }
-
-  const tabDisplayName = (tab: Tab): string => {
-    const trimmed = tab.name?.trim()
-    if (trimmed) return trimmed
-    const connection = tab.connection_id ? connectionsStore.getConnection(tab.connection_id) : undefined
-    if (connection) {
-      const display = getConnectionDisplayName(connection)
-      if (display) return display
-    }
-    return tab.execution || 'Untitled'
-  }
 
   // put: '<group>' rejects drops coming from other groups. With `put: true`
   // SortableJS accepts any group, so a dragged folder could land in a
@@ -356,7 +323,7 @@
                 <ProjectMenuContext :tab="tab">
                   <ProjectTile
                     :active="isActive(tab)"
-                    :name="tabDisplayName(tab)"
+                    :name="tab.name"
                     expanded
                     sidebar
                     :dragging="isDraggingAny"
@@ -364,27 +331,13 @@
                     @mousedown.middle="requestArchiveTab(tab.id)"
                   >
                     <span class="flex items-center text-sm truncate block min-w-0 flex-1">
-                      <ArrowPathIcon
-                        v-if="executeStore.isExecuting(tab.id)"
-                        v-tippy="{ content: 'Executing…', placement: 'top' }"
-                        class="size-3 mr-2 shrink-0 text-primary-500 animate-spin"
-                      />
-                      <template v-if="isRemoteOnly(tab)">
-                        <DockerIcon v-if="tab.execution === 'docker'" class="w-3.5 h-3.5 mr-2 shrink-0" />
-                        <KubectlIcon
-                          v-else-if="tab.execution === 'kubectl'"
-                          class="w-3.5 h-3.5 mr-2 shrink-0"
-                          :class="remoteColorClass(tab)"
-                        />
-                        <ServerIcon v-else class="w-3.5 h-3.5 mr-2 shrink-0" :class="remoteColorClass(tab)" />
-                      </template>
                       <span
                         v-if="tab.color || tab.tag"
                         v-tippy="{ content: tab.tag ?? null, placement: 'top' }"
                         class="size-2 rounded-full shrink-0 mr-2"
                         :class="tab.color ? `bg-${tab.color}-500` : 'border border-current opacity-70'"
                       ></span>
-                      <AutoScrollText>{{ tabDisplayName(tab) }}</AutoScrollText>
+                      <AutoScrollText>{{ tab.name }}</AutoScrollText>
                     </span>
                   </ProjectTile>
                 </ProjectMenuContext>
@@ -458,7 +411,7 @@
                   <button
                     type="button"
                     data-folder-handle
-                    class="group flex items-center w-full h-8 px-2 rounded-lg text-left cursor-pointer select-none text-sm transition-all"
+                    class="group flex items-center w-full h-6 px-2 rounded-lg text-left cursor-pointer select-none text-sm transition-all"
                     :class="{ 'bg-primary-500/10': isFolderHeaderHovered(folder.id) && !isDraggingAny }"
                     :style="{
                       color: settingsStore.colors.foreground,
@@ -528,7 +481,7 @@
                           <ProjectMenuContext :tab="tab">
                             <ProjectTile
                               :active="isActive(tab)"
-                              :name="tabDisplayName(tab)"
+                              :name="tab.name"
                               expanded
                               sidebar
                               :dragging="isDraggingAny"
@@ -536,27 +489,13 @@
                               @mousedown.middle="requestArchiveTab(tab.id)"
                             >
                               <span class="flex items-center text-sm truncate block min-w-0 flex-1">
-                                <ArrowPathIcon
-                                  v-if="executeStore.isExecuting(tab.id)"
-                                  v-tippy="{ content: 'Executing…', placement: 'top' }"
-                                  class="size-3 mr-2 shrink-0 text-primary-500 animate-spin"
-                                />
-                                <template v-if="isRemoteOnly(tab)">
-                                  <DockerIcon v-if="tab.execution === 'docker'" class="w-3.5 h-3.5 mr-2 shrink-0" />
-                                  <KubectlIcon
-                                    v-else-if="tab.execution === 'kubectl'"
-                                    class="w-3.5 h-3.5 mr-2 shrink-0"
-                                    :class="remoteColorClass(tab)"
-                                  />
-                                  <ServerIcon v-else class="w-3.5 h-3.5 mr-2 shrink-0" :class="remoteColorClass(tab)" />
-                                </template>
                                 <span
                                   v-if="tab.color || tab.tag"
                                   v-tippy="{ content: tab.tag ?? null, placement: 'top' }"
                                   class="size-2 rounded-full shrink-0 mr-2"
                                   :class="tab.color ? `bg-${tab.color}-500` : 'border border-current opacity-70'"
                                 ></span>
-                                <AutoScrollText>{{ tabDisplayName(tab) }}</AutoScrollText>
+                                <AutoScrollText>{{ tab.name }}</AutoScrollText>
                               </span>
                             </ProjectTile>
                           </ProjectMenuContext>
@@ -638,7 +577,7 @@
                 <ProjectMenuContext :tab="tab">
                   <ProjectTile
                     :active="isActive(tab)"
-                    :name="tabDisplayName(tab)"
+                    :name="tab.name"
                     :key="tab.id"
                     expanded
                     sidebar
@@ -647,27 +586,13 @@
                     :dragging="isDraggingAny"
                   >
                     <span class="flex items-center text-sm truncate block min-w-0 flex-1">
-                      <ArrowPathIcon
-                        v-if="executeStore.isExecuting(tab.id)"
-                        v-tippy="{ content: 'Executing…', placement: 'top' }"
-                        class="size-3 mr-2 shrink-0 text-primary-500 animate-spin"
-                      />
-                      <template v-if="isRemoteOnly(tab)">
-                        <DockerIcon v-if="tab.execution === 'docker'" class="w-3.5 h-3.5 mr-2 shrink-0" />
-                        <KubectlIcon
-                          v-else-if="tab.execution === 'kubectl'"
-                          class="w-3.5 h-3.5 mr-2 shrink-0"
-                          :class="remoteColorClass(tab)"
-                        />
-                        <ServerIcon v-else class="w-3.5 h-3.5 mr-2 shrink-0" :class="remoteColorClass(tab)" />
-                      </template>
                       <span
                         v-if="tab.color || tab.tag"
                         v-tippy="{ content: tab.tag ?? null, placement: 'top' }"
                         class="size-2 rounded-full shrink-0 mr-2"
                         :class="tab.color ? `bg-${tab.color}-500` : 'border border-current opacity-70'"
                       ></span>
-                      <AutoScrollText>{{ tabDisplayName(tab) }}</AutoScrollText>
+                      <AutoScrollText>{{ tab.name }}</AutoScrollText>
                     </span>
                   </ProjectTile>
                 </ProjectMenuContext>

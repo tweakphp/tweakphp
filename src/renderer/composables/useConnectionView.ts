@@ -11,27 +11,19 @@ export function useConnectionView(options: {
   const connectModal = ref()
   const connecting = ref()
   const editId = ref()
-  const error = ref<unknown>(null)
-
-  const clearError = () => {
-    error.value = null
-  }
 
   const add = () => {
-    clearError()
     editId.value = null
     connectModal.value.openModal()
   }
 
   const edit = (id: number) => {
-    clearError()
     editId.value = id
     connectModal.value.openModal()
   }
 
   const remove = (id: number) => {
     if (confirm('Are you sure you want to remove it?')) {
-      clearError()
       options.store.remove(id)
       options.emit('removed', id)
     }
@@ -42,13 +34,10 @@ export function useConnectionView(options: {
     if (reply.data?.state === options.connectState) {
       connecting.value = null
       if (reply.connected) {
-        clearError()
         if (options.onConnectReply) {
           options.onConnectReply(reply)
         }
         options.emit('connected', reply.connection)
-      } else if (reply.error) {
-        error.value = reply.error
       }
     }
   }
@@ -61,5 +50,5 @@ export function useConnectionView(options: {
     events.removeEventListener('client.connect.reply', connectReply)
   })
 
-  return { connectModal, connecting, editId, error, clearError, add, edit, remove }
+  return { connectModal, connecting, editId, add, edit, remove }
 }

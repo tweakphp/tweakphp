@@ -10,12 +10,10 @@
     defineProps<{
       id?: number
       title?: string
-      bindToCurrentTab?: boolean
     }>(),
     {
       id: undefined,
       title: '',
-      bindToCurrentTab: true,
     }
   )
 
@@ -37,7 +35,7 @@
 
 <template>
   <Modal ref="modal" :title="modalTitle" :size="ModalSize.LG">
-    <SSHConnectForm ref="form" :id="props.id" :bind-to-current-tab="props.bindToCurrentTab" @connected="closeModal()" />
+    <SSHConnectForm ref="form" :id="props.id" @connected="closeModal()" />
     <template #actions>
       <div class="flex justify-end gap-2">
         <PrimaryButton @click="form?.connect()" :disabled="form?.connecting">

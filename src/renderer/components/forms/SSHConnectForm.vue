@@ -1,9 +1,5 @@
 <script setup lang="ts">
   import TextInput from '../TextInput.vue'
-  import SecondaryButton from '../SecondaryButton.vue'
-  import { FolderOpenIcon } from '@heroicons/vue/24/outline'
-  import Divider from '../Divider.vue'
-  import Alert from '../Alert.vue'
   import { computed, onBeforeUnmount, onMounted, Ref, ref } from 'vue'
   import SelectInput from '../SelectInput.vue'
   import { useSSHStore } from '../../stores/ssh'
@@ -12,29 +8,19 @@
   import { ConnectReply } from '../../../types/client.type'
   import FormField from './FormField.vue'
   import ColorPickerInput from '../interactions/ColorPickerInput.vue'
-  import ErrorBanner from '../ErrorBanner.vue'
-  import { getSSHConnectionDisplayName } from '../../../shared/connection-name'
 
   import { useTabsStore } from '../../stores/tabs'
-  import { useConnectionsStore } from '../../stores/connections'
 
   const platform = window.platformInfo.getPlatform()
   const sshStore = useSSHStore()
   const tabsStore = useTabsStore()
-  const connectionsStore = useConnectionsStore()
   const emit = defineEmits(['connected'])
-  const props = withDefaults(
-    defineProps<{
-      id?: number
-      bindToCurrentTab?: boolean
-    }>(),
-    {
-      id: undefined,
-      bindToCurrentTab: true,
-    }
-  )
-
-  const errorResponse = ref<unknown>(null)
+  const props = defineProps({
+    id: {
+      type: Number,
+      required: false,
+    },
+  })
 
   const form: Ref<ConnectionConfig> = ref({
     type: 'ssh',
@@ -69,7 +55,6 @@
   })
 
   const connect = () => {
-    errorResponse.value = null
     sshStore.setConnecting(true)
     window.ipcRenderer.send('client.connect', {
       connection: { ...form.value },
@@ -80,44 +65,25 @@
     })
   }
 
-  const connectReply = async (e: any) => {
+  const connectReply = (e: any) => {
     const reply = e.detail as ConnectReply
     if (reply.data?.state === 'create-ssh') {
       sshStore.setConnecting(false)
       if (reply.connected) {
-        errorResponse.value = null
         // Connections are atomic to a project: tag the new connection with
-        // the current project only when created from an existing project's toolbar.
-        reply.connection.name = getSSHConnectionDisplayName(reply.connection)
-        reply.connection.tab_id = props.bindToCurrentTab ? (tabsStore.current?.id ?? null) : null
-        await sshStore.upsertConnection(reply.connection)
-        await connectionsStore.reload()
+        // the project that created it
+        reply.connection.tab_id = tabsStore.current?.id ?? null
+        sshStore.addConnection(reply.connection)
         emit('connected')
-      } else if (reply.error) {
-        errorResponse.value = reply.error
       }
     }
 
     if (reply.data?.state === 'edit-ssh') {
       sshStore.setConnecting(false)
       if (reply.connected) {
-        errorResponse.value = null
-        reply.connection.name = getSSHConnectionDisplayName(reply.connection)
-        await sshStore.upsertConnection(reply.connection)
-        await connectionsStore.reload()
+        sshStore.updateConnection(reply.connection.id, reply.connection)
         emit('connected')
-      } else if (reply.error) {
-        errorResponse.value = reply.error
       }
-    }
-  }
-
-  const browsePrivateKey = async () => {
-    const selectedPath = (await window.ipcRenderer.invoke('source.pickFile', {
-      defaultPath: form.value.privateKey || undefined,
-    })) as string | null
-    if (selectedPath) {
-      form.value.privateKey = selectedPath
     }
   }
 
@@ -131,7 +97,7 @@
     <form class="mx-auto space-y-3">
       <FormField label="Name">
         <div class="flex gap-3 items-center justify-between">
-          <TextInput class="w-full" id="name" v-model="form.name" data-autofocus placeholder="production-server" />
+          <TextInput class="w-full" id="name" v-model="form.name" placeholder="production-server" />
           <ColorPickerInput v-model="form.color" />
         </div>
       </FormField>
@@ -156,33 +122,18 @@
       <FormField v-if="form.auth_type === 'key'" label="Passphrase" divider>
         <TextInput class="w-full" id="passphrase" type="password" v-model="form.passphrase" />
       </FormField>
-      <template v-if="form.auth_type === 'key'">
-        <FormField label="Private Key Path">
-          <div class="flex items-center gap-2">
-            <TextInput
-              class="min-w-0 flex-1"
-              id="key"
-              v-model="form.privateKey"
-              :placeholder="platform === 'darwin' ? '/Users/username/.ssh/id_rsa' : '/home/username/.ssh/id_rsa'"
-            />
-            <SecondaryButton
-              class="!h-[29px] !w-[29px] !min-w-0 !px-0 shrink-0"
-              v-tippy="'Browse private key file'"
-              aria-label="Browse private key file"
-              @click="browsePrivateKey"
-            >
-              <FolderOpenIcon class="size-4" />
-            </SecondaryButton>
-          </div>
-        </FormField>
-        <Alert variant="info">OpenSSH, PEM, and PuTTY (.ppk) keys are supported</Alert>
-        <Divider />
-      </template>
+      <FormField v-if="form.auth_type === 'key'" label="Private Key Path" divider>
+        <TextInput
+          class="w-full"
+          id="key"
+          v-model="form.privateKey"
+          :placeholder="platform === 'darwin' ? '/Users/username/.ssh/id_rsa' : '/home/username/.ssh/id_rsa'"
+        />
+      </FormField>
       <FormField label="Working Directory" divider>
         <TextInput class="w-full" id="path" v-model="form.path" placeholder="/var/www" />
       </FormField>
     </form>
-    <ErrorBanner v-if="errorResponse" :error="errorResponse" class="mt-3" dismissible @dismiss="errorResponse = null" />
   </div>
 </template>
 

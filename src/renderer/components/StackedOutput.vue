@@ -3,7 +3,6 @@
   import { QueryItem, Result } from '../../types/tab.type'
   import { useSettingsStore } from '../stores/settings'
   import { visibleResults } from '../utils/output'
-  import Alert from './Alert.vue'
 
   const props = defineProps({
     output: {
@@ -92,7 +91,7 @@
     }"
   >
     <div
-      v-for="(item, index) in visibleResults(
+      v-for="item in visibleResults(
         props.output.filter(
           item =>
             (item.output && item.output !== '') ||
@@ -102,7 +101,7 @@
         ),
         outputFilter
       )"
-      :key="`stack-${index}`"
+      :key="`stack-${item.line}`"
       class="w-full rounded-md relative p-3 border"
       :style="{
         backgroundColor: settingsStore.colors.backgroundLight,
@@ -110,10 +109,7 @@
         color: settingsStore.colors.foreground,
       }"
     >
-      <div
-        v-if="item.line > 0"
-        class="absolute top-0 right-0 px-2 py-1 bg-opacity-50 text-xs bg-black/10 rounded-tr-md"
-      >
+      <div class="absolute top-0 right-0 px-2 py-1 bg-opacity-50 text-xs bg-black/10 rounded-tr-md" :style="{}">
         Line {{ item.line }}
       </div>
       <div :id="`dump-${item.line}`" class="text-sm">
@@ -163,14 +159,13 @@
         </div>
       </div>
 
-      <Alert
+      <div
         v-for="(error, errorIndex) in item.query_errors || []"
         :key="`stack-${item.line}-query-error-${errorIndex}`"
-        variant="error"
-        class="mt-3 font-sans"
+        class="mt-3 rounded border border-red-500/20 bg-red-500/10 px-3 py-2 font-sans text-xs text-red-300"
       >
         Query error: {{ typeof error === 'string' ? error : JSON.stringify(error) }}
-      </Alert>
+      </div>
     </div>
   </div>
 </template>

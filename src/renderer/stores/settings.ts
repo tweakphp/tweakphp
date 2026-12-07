@@ -14,15 +14,8 @@ export const useSettingsStore = defineStore('settings', () => {
     theme: 'dracula',
     editorFontSize: 15,
     editorWordWrap: 'on',
-    editorLineNumbers: 'on',
-    editorIndentGuides: 'on',
-    outputFontSize: 15,
-    outputWordWrap: 'on',
-    outputLineNumbers: 'on',
-    outputIndentGuides: 'on',
     layout: 'vertical',
     outputMode: 'output',
-    languageServer: 'intelephense',
     vimMode: 'off',
     stackedDump: 'extended',
     windowWidth: 1100,
@@ -54,17 +47,11 @@ export const useSettingsStore = defineStore('settings', () => {
   )
 
   const colors = computed(() => {
-    return themeColors[settings.value.theme as keyof typeof themeColors] ?? themeColors[defaultSettings.theme]
+    return themeColors[settings.value.theme as keyof typeof themeColors]
   })
 
   const setSettings = (s: any) => {
-    const merged: Settings = { ...defaultSettings, ...s }
-    // A persisted theme may no longer exist in this build (removed or renamed
-    // themes): fall back to the default instead of leaving `colors` undefined.
-    if (!themes.value.includes(merged.theme)) {
-      merged.theme = defaultSettings.theme
-    }
-    settings.value = merged
+    settings.value = s
   }
 
   const update = () => {
