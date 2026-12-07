@@ -1,6 +1,7 @@
 <script setup lang="ts">
   import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-  import { ArrowPathIcon, CommandLineIcon, ExclamationTriangleIcon } from '@heroicons/vue/24/outline'
+  import { ArrowPathIcon, CommandLineIcon } from '@heroicons/vue/24/outline'
+  import Alert from '../Alert.vue'
   import Modal from '../Modal.vue'
   import { ModalSize } from '../../../types/modal.type'
   import TextInput from '../TextInput.vue'
@@ -166,15 +167,10 @@
     </template>
 
     <div class="space-y-4">
-      <div
-        class="flex items-start gap-2.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs leading-relaxed"
-      >
-        <ExclamationTriangleIcon class="mt-0.5 size-4 shrink-0 text-amber-500" />
-        <p class="opacity-90">
-          TweakPHP needs the path to your local PHP executable to run and inspect local projects. Enter it below or scan
-          common system locations.
-        </p>
-      </div>
+      <Alert variant="warning">
+        TweakPHP needs the path to your local PHP executable to run and inspect local projects. Enter it below or scan
+        common system locations.
+      </Alert>
 
       <div class="space-y-1.5">
         <label for="php-path-modal-input" class="block text-xs font-medium opacity-80">PHP executable path</label>
@@ -194,7 +190,7 @@
             {{ detecting ? 'Scanning...' : 'Detect PHP' }}
           </SecondaryButton>
         </div>
-        <p v-if="validationError" role="alert" class="text-xs text-red-500">{{ validationError }}</p>
+        <Alert v-if="validationError" variant="error">{{ validationError }}</Alert>
       </div>
 
       <DetectedPhpList

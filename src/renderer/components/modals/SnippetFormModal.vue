@@ -6,6 +6,7 @@
   import Editor from '../Editor.vue'
   import PrimaryButton from '../PrimaryButton.vue'
   import SecondaryButton from '../SecondaryButton.vue'
+  import Alert from '../Alert.vue'
   import { useSettingsStore } from '../../stores/settings'
   import { useSnippetsStore } from '../../stores/snippets'
   import { Snippet } from '../../../types/snippet.type'
@@ -116,7 +117,7 @@
         :auto-focus="Boolean(editingSnippet?.id)"
         :readonly="saving"
       />
-      <p v-if="saveError" role="alert" class="text-sm text-red-500">{{ saveError }}</p>
+      <Alert v-if="saveError" variant="error">{{ saveError }}</Alert>
     </div>
     <template #actions>
       <div class="flex justify-end gap-2">

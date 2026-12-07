@@ -1,8 +1,9 @@
 <script setup lang="ts">
   import TextInput from '../TextInput.vue'
   import SecondaryButton from '../SecondaryButton.vue'
-  import { FolderOpenIcon, InformationCircleIcon } from '@heroicons/vue/24/outline'
+  import { FolderOpenIcon } from '@heroicons/vue/24/outline'
   import Divider from '../Divider.vue'
+  import Alert from '../Alert.vue'
   import { computed, onBeforeUnmount, onMounted, Ref, ref } from 'vue'
   import SelectInput from '../SelectInput.vue'
   import { useSSHStore } from '../../stores/ssh'
@@ -174,13 +175,7 @@
             </SecondaryButton>
           </div>
         </FormField>
-        <div
-          role="status"
-          class="flex items-center gap-2.5 rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs leading-relaxed"
-        >
-          <InformationCircleIcon class="size-4 shrink-0 text-sky-400" />
-          <span class="opacity-90">OpenSSH, PEM, and PuTTY (.ppk) keys are supported</span>
-        </div>
+        <Alert variant="info">OpenSSH, PEM, and PuTTY (.ppk) keys are supported</Alert>
         <Divider />
       </template>
       <FormField label="Working Directory" divider>
