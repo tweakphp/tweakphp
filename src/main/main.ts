@@ -58,7 +58,18 @@ const flushPendingWindowSizeSave = () => {
   }
 }
 
+const DEFAULT_TITLE_BAR_OVERLAY = {
+  color: '#282a36',
+  symbolColor: '#f8f8f2',
+  height: 37,
+}
+
+const HEX_COLOR_RE = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i
+
 const createMainWindow = async () => {
+  const isMac = process.platform === 'darwin'
+  const isWin = process.platform === 'win32'
+
   window = new BrowserWindow({
     title: 'TweakPHP',
     minWidth: 1100,
@@ -69,7 +80,14 @@ const createMainWindow = async () => {
     maximizable: true,
     minimizable: true,
     resizable: true,
-    titleBarStyle: 'hiddenInset',
+    ...(isMac ? { titleBarStyle: 'hiddenInset' } : {}),
+    ...(isWin
+      ? {
+          titleBarStyle: 'hidden',
+          titleBarOverlay: DEFAULT_TITLE_BAR_OVERLAY,
+          backgroundColor: DEFAULT_TITLE_BAR_OVERLAY.color,
+        }
+      : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: true,
@@ -138,6 +156,21 @@ ipcMain.on('init', event => {
   event.sender.send('init.reply', {
     settings: settings.getSettings(),
   })
+})
+
+ipcMain.on('window:title-bar-overlay', (_event, payload: { color?: unknown; symbolColor?: unknown } | undefined) => {
+  if (process.platform !== 'win32' || !window || window.isDestroyed()) return
+  const color = typeof payload?.color === 'string' && HEX_COLOR_RE.test(payload.color) ? payload.color : null
+  const symbolColor =
+    typeof payload?.symbolColor === 'string' && HEX_COLOR_RE.test(payload.symbolColor) ? payload.symbolColor : null
+  if (!color || !symbolColor) return
+
+  window.setTitleBarOverlay({
+    color,
+    symbolColor,
+    height: DEFAULT_TITLE_BAR_OVERLAY.height,
+  })
+  window.setBackgroundColor(color)
 })
 
 const initializeModules = async () => {

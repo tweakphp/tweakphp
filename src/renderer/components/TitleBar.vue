@@ -113,6 +113,7 @@
   <div
     id="title-bar"
     class="fixed top-0 right-0 h-[38px] z-50 left-0 w-full border-b"
+    :class="{ 'titlebar-drag': platform === 'darwin' }"
     :style="{
       backgroundColor: settingsStore.colors.background,
       borderColor: settingsStore.colors.border,
@@ -122,6 +123,8 @@
       class="absolute right-0 w-full left-0 h-full px-2 flex items-center justify-between"
       :style="{
         backgroundColor: settingsStore.colors.background,
+        paddingRight:
+          platform === 'win32' ? 'calc(100vw - env(titlebar-area-width, calc(100vw - 138px)) + 8px)' : undefined,
       }"
     >
       <div
@@ -132,7 +135,7 @@
       >
         <Toolbar v-if="router.currentRoute.value.name === 'code' && tab" />
       </div>
-      <div class="flex h-full flex-grow w-full" v-if="platform === 'darwin'"></div>
+      <div class="flex h-full flex-1 titlebar-drag" v-if="platform === 'darwin' || platform === 'win32'"></div>
       <div class="flex-grow-0 flex items-center gap-1">
         <template v-if="router.currentRoute.value.name === 'code' && tab && tab.type === 'code'">
           <SecondaryButton

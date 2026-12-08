@@ -3,6 +3,7 @@ import {
   buildIntelephenseInitializationOptions,
   buildLanguageServerInitializationOptions,
   buildPhpantomInitializationOptions,
+  getLspUnavailableReason,
   intelephenseStoragePath,
   isWslWorkspacePath,
   IntelephenseInitializationOptions,
@@ -25,6 +26,26 @@ describe('isWslWorkspacePath', () => {
     [undefined, false],
   ])('detects WSL UNC paths (%s)', (input, expected) => {
     expect(isWslWorkspacePath(input)).toBe(expected)
+  })
+})
+
+describe('getLspUnavailableReason', () => {
+  it('returns null when no tab is active or when the workspace is local', () => {
+    expect(getLspUnavailableReason(null)).toBeNull()
+    expect(getLspUnavailableReason(undefined)).toBeNull()
+    expect(getLspUnavailableReason({ path: 'C:\\projects\\app' })).toBeNull()
+    expect(getLspUnavailableReason({ path: '/home/user/app' })).toBeNull()
+  })
+
+  it('explains why LSP is unavailable for remote-only and WSL workspaces', () => {
+    expect(getLspUnavailableReason({})).toBe('LSP is not available for remote-only projects')
+    expect(getLspUnavailableReason({ path: '' })).toBe('LSP is not available for remote-only projects')
+    expect(getLspUnavailableReason({ path: '\\\\wsl.localhost\\Ubuntu\\home\\user\\app' })).toBe(
+      'LSP is not available for WSL workspaces'
+    )
+    expect(getLspUnavailableReason({ path: '\\\\wsl$\\Ubuntu\\home\\user\\app' })).toBe(
+      'LSP is not available for WSL workspaces'
+    )
   })
 })
 
