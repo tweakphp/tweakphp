@@ -5,7 +5,7 @@
   import SidebarItem from './components/SidebarItem.vue'
   import TitleBar from './components/TitleBar.vue'
   import WorkspaceList from './components/WorkspaceList.vue'
-  import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+  import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
   import { useTabsStore } from './stores/tabs'
   import { getLspUnavailableReason } from './utils/language-server'
   import { useHistoryStore } from './stores/history'
@@ -41,6 +41,20 @@
   const sidebarWidthStore = useSidebarWidthStore()
   const updateStore = useUpdateStore()
   const lspStore = useLspStore()
+
+  watch(
+    () => settingsStore.colors,
+    colors => {
+      if (window.platformInfo.getPlatform() !== 'win32') return
+      if (colors?.background && colors?.foreground) {
+        window.ipcRenderer.send('window:title-bar-overlay', {
+          color: colors.background,
+          symbolColor: colors.foreground,
+        })
+      }
+    },
+    { immediate: true }
+  )
 
   const lspStatusTooltip = computed(() => {
     switch (lspStore.status) {
