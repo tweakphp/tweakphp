@@ -1,5 +1,9 @@
 <script setup lang="ts">
   import TextInput from '../TextInput.vue'
+  import SecondaryButton from '../SecondaryButton.vue'
+  import { FolderOpenIcon } from '@heroicons/vue/24/outline'
+  import Divider from '../Divider.vue'
+  import Alert from '../Alert.vue'
   import { computed, onBeforeUnmount, onMounted, Ref, ref } from 'vue'
   import SelectInput from '../SelectInput.vue'
   import { useSSHStore } from '../../stores/ssh'
@@ -108,6 +112,15 @@
     }
   }
 
+  const browsePrivateKey = async () => {
+    const selectedPath = (await window.ipcRenderer.invoke('source.pickFile', {
+      defaultPath: form.value.privateKey || undefined,
+    })) as string | null
+    if (selectedPath) {
+      form.value.privateKey = selectedPath
+    }
+  }
+
   const connecting = computed(() => sshStore.connecting)
 
   defineExpose({ connect, connecting })
@@ -143,14 +156,28 @@
       <FormField v-if="form.auth_type === 'key'" label="Passphrase" divider>
         <TextInput class="w-full" id="passphrase" type="password" v-model="form.passphrase" />
       </FormField>
-      <FormField v-if="form.auth_type === 'key'" label="Private Key Path" divider>
-        <TextInput
-          class="w-full"
-          id="key"
-          v-model="form.privateKey"
-          :placeholder="platform === 'darwin' ? '/Users/username/.ssh/id_rsa' : '/home/username/.ssh/id_rsa'"
-        />
-      </FormField>
+      <template v-if="form.auth_type === 'key'">
+        <FormField label="Private Key Path">
+          <div class="flex items-center gap-2">
+            <TextInput
+              class="min-w-0 flex-1"
+              id="key"
+              v-model="form.privateKey"
+              :placeholder="platform === 'darwin' ? '/Users/username/.ssh/id_rsa' : '/home/username/.ssh/id_rsa'"
+            />
+            <SecondaryButton
+              class="!h-[29px] !w-[29px] !min-w-0 !px-0 shrink-0"
+              v-tippy="'Browse private key file'"
+              aria-label="Browse private key file"
+              @click="browsePrivateKey"
+            >
+              <FolderOpenIcon class="size-4" />
+            </SecondaryButton>
+          </div>
+        </FormField>
+        <Alert variant="info">OpenSSH, PEM, and PuTTY (.ppk) keys are supported</Alert>
+        <Divider />
+      </template>
       <FormField label="Working Directory" divider>
         <TextInput class="w-full" id="path" v-model="form.path" placeholder="/var/www" />
       </FormField>

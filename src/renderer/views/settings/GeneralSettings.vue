@@ -8,7 +8,8 @@
   import SecondaryButton from '../../components/SecondaryButton.vue'
   import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
   import { useRoute } from 'vue-router'
-  import { ArrowPathIcon, ExclamationTriangleIcon } from '@heroicons/vue/24/outline'
+  import { ArrowPathIcon } from '@heroicons/vue/24/outline'
+  import Alert from '../../components/Alert.vue'
   import UpdateApp from '../../components/UpdateApp.vue'
   import ToastAlert from '@/components/ToastAlert.vue'
   import FormField from '../../components/forms/FormField.vue'
@@ -122,17 +123,9 @@
       divider
     >
       <div ref="phpFieldRef" class="flex flex-col w-full">
-        <div
-          v-if="isPhpPathMissing"
-          role="alert"
-          class="mb-2 flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-xs"
-        >
-          <ExclamationTriangleIcon class="mt-0.5 size-4 shrink-0 text-amber-500" />
-          <div class="min-w-0 flex-1">
-            <p class="font-medium text-amber-600 dark:text-amber-400">PHP path is not set</p>
-            <p class="mt-0.5 opacity-80">Required to run local PHP code. Enter the path below or click Detect.</p>
-          </div>
-        </div>
+        <Alert v-if="isPhpPathMissing" variant="warning" title="PHP path is not set" role="alert" class="mb-2">
+          Required to run local PHP code. Enter the path below or click Detect.
+        </Alert>
         <div class="flex items-center gap-2 w-full">
           <TextInput
             id="php"

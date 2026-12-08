@@ -3,6 +3,7 @@
   import { QueryItem, Result } from '../../types/tab.type'
   import { useSettingsStore } from '../stores/settings'
   import { visibleResults } from '../utils/output'
+  import Alert from './Alert.vue'
 
   const props = defineProps({
     output: {
@@ -162,13 +163,14 @@
         </div>
       </div>
 
-      <div
+      <Alert
         v-for="(error, errorIndex) in item.query_errors || []"
         :key="`stack-${item.line}-query-error-${errorIndex}`"
-        class="mt-3 rounded border border-red-500/20 bg-red-500/10 px-3 py-2 font-sans text-xs text-red-300"
+        variant="error"
+        class="mt-3 font-sans"
       >
         Query error: {{ typeof error === 'string' ? error : JSON.stringify(error) }}
-      </div>
+      </Alert>
     </div>
   </div>
 </template>

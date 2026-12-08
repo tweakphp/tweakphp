@@ -56,11 +56,12 @@ body {
   background: var(--splitter-gutter-bg) !important;
 }
 
-#title-bar {
+.titlebar-drag {
   -webkit-app-region: drag;
 }
 
-#title-bar button {
+#title-bar button,
+#title-bar [role='menu'] {
   -webkit-app-region: no-drag;
 }
 

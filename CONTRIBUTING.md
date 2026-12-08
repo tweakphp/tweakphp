@@ -12,6 +12,16 @@ Feel free to pick an unassigned one. Drop a comment so we can assign it to you.
 
 **If you want to work on something which is not listed in the ToDo issues. Please read the below section!**
 
+## Branching & Pull Requests
+
+Always create your branch from **`develop`** and open Pull Requests targeting **`develop`** (never `main`, which is reserved for releases):
+
+```bash
+git checkout develop
+git pull origin develop
+git checkout -b feat/your-change
+```
+
 ## Development Discussion
 
 You may propose new features or improvements to existing behavior in the repository's [Discussion Board](https://github.com/tweakphp/tweakphp/discussions). If you propose a new feature, please be willing to implement at least some of the code that would be needed to complete the feature.

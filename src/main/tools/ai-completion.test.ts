@@ -9,6 +9,12 @@ vi.mock('node-fetch', () => ({
 
 vi.mock('../settings', () => ({
   getSettings: vi.fn(),
+  settingsDir: '/tmp',
+}))
+
+vi.mock('electron', () => ({
+  app: { getVersion: () => '0.14.0' },
+  shell: { openExternal: vi.fn() },
 }))
 
 describe('AiCompletion', () => {
