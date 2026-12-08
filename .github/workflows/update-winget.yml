@@ -1,0 +1,46 @@
+name: Update WinGet Package
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to publish (e.g., 0.15.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  update-winget:
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get release info
+        id: release
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            VERSION="$INPUT_VERSION"
+          else
+            VERSION="$TAG_NAME"
+          fi
+          VERSION="${VERSION#v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Publish to WinGet
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: TweakPHP.TweakPHP
+          version: ${{ steps.release.outputs.version }}
+          release-tag: ${{ steps.release.outputs.tag }}
+          installers-regex: '\.exe$'
+          token: ${{ secrets.WINGET_GITHUB_TOKEN }}
+          # Matches the owner of the winget-pkgs fork and WINGET_GITHUB_TOKEN PAT
+          fork-user: ILDaviz
