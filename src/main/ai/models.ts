@@ -61,6 +61,8 @@ function extractErrorMessage(errorBody: string): string {
   return trimmed
 }
 
+const MODEL_FETCH_TIMEOUT_MS = 10_000
+
 async function fetchJson<T>(url: string, headers: Record<string, string>): Promise<T> {
   const response = await fetch(url, {
     method: 'GET',
@@ -68,6 +70,7 @@ async function fetchJson<T>(url: string, headers: Record<string, string>): Promi
       Accept: 'application/json',
       ...headers,
     },
+    signal: AbortSignal.timeout(MODEL_FETCH_TIMEOUT_MS),
   })
 
   if (!response.ok) {
@@ -175,9 +178,16 @@ export async function fetchProviderModels(request: FetchAiModelsRequest): Promis
       error: null,
     }
   } catch (error) {
+    const err = error as Error
+    if (err.name === 'TimeoutError') {
+      return {
+        models: [],
+        error: 'Request timed out while fetching models.',
+      }
+    }
     return {
       models: [],
-      error: (error as Error).message,
+      error: err.message,
     }
   }
 }

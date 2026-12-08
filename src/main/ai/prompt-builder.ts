@@ -21,16 +21,16 @@ export interface AiCompletionMetadata {
 }
 
 /**
- * Determines if the user intends to generate code from a comment.
- * This is true if the line immediately preceding the cursor is a comment
- * and the current line is empty.
+ * Returns the preceding comment line if the user intends to generate code
+ * from a comment (preceding meaningful line is a non-empty comment and the
+ * current line is empty), otherwise `null`.
  */
-export function isCommentToCodeScenario(context: CompletionContext): boolean {
+export function findPrecedingCommentLine(context: CompletionContext): string | null {
   const lines = context.textBeforeCursor.split('\n')
 
   const currentLine = lines[lines.length - 1]
   if (currentLine.trim() !== '') {
-    return false
+    return null
   }
 
   for (let i = lines.length - 2; i >= 0; i--) {
@@ -40,18 +40,25 @@ export function isCommentToCodeScenario(context: CompletionContext): boolean {
       const isComment = lastMeaningfulLine.startsWith('//') || lastMeaningfulLine.startsWith('#')
 
       if (!isComment) {
-        return false
+        return null
       }
 
       const commentContent = lastMeaningfulLine.startsWith('//')
         ? lastMeaningfulLine.substring(2)
         : lastMeaningfulLine.substring(1)
 
-      return commentContent.trim() !== ''
+      return commentContent.trim() !== '' ? lastMeaningfulLine : null
     }
   }
 
-  return false
+  return null
+}
+
+/**
+ * Determines if the user intends to generate code from a comment.
+ */
+export function isCommentToCodeScenario(context: CompletionContext): boolean {
+  return findPrecedingCommentLine(context) !== null
 }
 
 /**
@@ -102,12 +109,10 @@ export function buildCompletionPrompt(
 
   let promptTemplate = ''
 
-  if (isCommentToCodeScenario(context)) {
-    const lines = context.textBeforeCursor.split('\n')
-    const commentLine = lines[lines.length - 2].trim()
-
+  const precedingComment = findPrecedingCommentLine(context)
+  if (precedingComment !== null) {
     promptTemplate = settings.aiPromptTemplateGenerateCodeFromComment || DEFAULT_PROMPT_GENERATE_CODE_FROM_COMMENT
-    promptTemplate = promptTemplate.replace('{{commentLine}}', commentLine)
+    promptTemplate = promptTemplate.replace('{{commentLine}}', precedingComment)
   } else if (isInsideComment(context)) {
     promptTemplate = settings.aiPromptTemplateCompleteComment || DEFAULT_PROMPT_COMPLETE_COMMENT
   } else {

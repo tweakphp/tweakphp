@@ -55,7 +55,12 @@
 
   const AI_SDK_PROVIDERS: AiSdkProviderId[] = ['openai', 'anthropic', 'google', 'openai-compatible']
 
+  const isAiSdkProviderId = (value: unknown): value is AiSdkProviderId =>
+    typeof value === 'string' && AI_SDK_PROVIDERS.includes(value as AiSdkProviderId)
+
   const { models, loading, error, fetchModels, clearModels } = useAiModels()
+
+  const lastProvider = ref<string | null>(settingsStore.settings.aiProvider ?? null)
 
   const copilotStatus = ref<CopilotStatus>({
     signedIn: false,
@@ -73,9 +78,7 @@
   let unsubscribeStatusChanged: (() => void) | null = null
 
   const isCopilotProvider = computed(() => settingsStore.settings.aiProvider === 'copilot')
-  const isAiSdkProviderSelected = computed(() =>
-    AI_SDK_PROVIDERS.includes(settingsStore.settings.aiProvider as AiSdkProviderId)
-  )
+  const isAiSdkProviderSelected = computed(() => isAiSdkProviderId(settingsStore.settings.aiProvider))
   const isOpenAiCompatible = computed(() => settingsStore.settings.aiProvider === 'openai-compatible')
   const canFetchModels = computed(() => {
     if (!isAiSdkProviderSelected.value) return false
@@ -84,6 +87,21 @@
     }
     return Boolean((settingsStore.settings.aiApiKey ?? '').trim())
   })
+  const showManualModelInput = computed(
+    () =>
+      isOpenAiCompatible.value && canFetchModels.value && !loading.value && (!!error.value || models.value.length === 0)
+  )
+
+  const syncProviderConfig = (provider: AiSdkProviderId) => {
+    settingsStore.settings.aiProviderConfigs = {
+      ...(settingsStore.settings.aiProviderConfigs ?? {}),
+      [provider]: {
+        apiKey: settingsStore.settings.aiApiKey ?? null,
+        modelId: settingsStore.settings.aiModelId ?? null,
+        baseUrl: settingsStore.settings.aiBaseUrl ?? null,
+      },
+    }
+  }
 
   const refreshModels = async () => {
     if (!canFetchModels.value) {
@@ -172,14 +190,28 @@
   })
 
   const onProviderChange = () => {
-    if (settingsStore.settings.aiProvider === 'copilot') {
+    const previous = lastProvider.value
+    const next = settingsStore.settings.aiProvider ?? null
+
+    if (previous !== next && isAiSdkProviderId(previous)) {
+      syncProviderConfig(previous)
+    }
+    lastProvider.value = next
+
+    if (next === 'copilot') {
       copilotError.value = null
       clearModels()
       refreshCopilotStatus()
-    } else {
-      settingsStore.settings.aiModelId = null
+    } else if (isAiSdkProviderId(next)) {
+      const savedConfig = settingsStore.settings.aiProviderConfigs?.[next]
+      settingsStore.settings.aiApiKey = savedConfig?.apiKey ?? null
+      settingsStore.settings.aiModelId = savedConfig?.modelId ?? null
+      settingsStore.settings.aiBaseUrl = savedConfig?.baseUrl ?? null
       window.copilotApi?.stop?.()
       refreshModels()
+    } else {
+      clearModels()
+      window.copilotApi?.stop?.()
     }
 
     saveSettings()
@@ -193,13 +225,19 @@
   const onToggleAiStatus = (enabled: boolean) => {
     if (!enabled) {
       window.copilotApi?.stop?.()
+      clearModels()
     } else if (settingsStore.settings.aiProvider === 'copilot') {
       refreshCopilotStatus()
+    } else if (isAiSdkProviderSelected.value) {
+      refreshModels()
     }
     saveSettings()
   }
 
   const saveSettings = () => {
+    if (isAiSdkProviderId(settingsStore.settings.aiProvider)) {
+      syncProviderConfig(settingsStore.settings.aiProvider)
+    }
     saved.value = true
     showToast.value = true
     settingsStore.update()
@@ -397,6 +435,22 @@
           <Alert v-else-if="error" variant="error" title="Unable to fetch models" class="mt-3">
             {{ error }}
           </Alert>
+          <FormField
+            v-if="showManualModelInput"
+            class="mt-3"
+            label="Custom Model ID"
+            align="start"
+            description="Fallback model identifier if the endpoint does not expose /models."
+          >
+            <TextInput
+              id="ai-model-manual"
+              type="text"
+              class="w-full"
+              v-model="aiModelId"
+              @change="saveSettings()"
+              placeholder="e.g. qwen2.5-coder:7b"
+            />
+          </FormField>
           <p class="text-xs opacity-70 mt-3">
             Fast, lightweight models (such as gpt-4o-mini, claude-3-5-haiku, or gemini-2.5-flash) are recommended for
             responsive inline autocompletion.

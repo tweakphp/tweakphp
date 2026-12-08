@@ -3,6 +3,7 @@ import * as fs from 'node:fs'
 import * as lsp from './lsp/index'
 import { app, ipcMain } from 'electron'
 import { Settings, LanguageServer } from '../types/settings.type'
+import type { AiProviderConfigs, AiSdkProviderId } from '../types/ai/provider.type'
 import os from 'os'
 import { isWindows } from './system/platform.ts'
 import { exec } from 'child_process'
@@ -36,11 +37,51 @@ export const normalizeLanguageServer = (value: unknown): LanguageServer => {
   return value === 'phpantom' ? 'phpantom' : 'intelephense'
 }
 
+const AI_SDK_PROVIDER_SET = new Set<AiSdkProviderId>(['openai', 'anthropic', 'google', 'openai-compatible'])
+
 export const normalizeAiProvider = (value: unknown): string | null => {
   if (typeof value !== 'string' || !value || value === 'openrouter') {
     return null
   }
   return value
+}
+
+export const normalizeAiProviderConfigs = (
+  value: unknown,
+  legacy?: {
+    aiProvider?: string | null
+    aiApiKey?: string | null
+    aiModelId?: string | null
+    aiBaseUrl?: string | null
+  }
+): AiProviderConfigs => {
+  const configs: AiProviderConfigs = {}
+
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (!AI_SDK_PROVIDER_SET.has(key as AiSdkProviderId)) continue
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue
+      const record = entry as Record<string, unknown>
+      configs[key as AiSdkProviderId] = {
+        apiKey: typeof record.apiKey === 'string' && record.apiKey ? record.apiKey : null,
+        modelId: typeof record.modelId === 'string' && record.modelId ? record.modelId : null,
+        baseUrl: typeof record.baseUrl === 'string' && record.baseUrl ? record.baseUrl : null,
+      }
+    }
+  }
+
+  const activeProvider = legacy?.aiProvider as AiSdkProviderId | null | undefined
+  if (activeProvider && AI_SDK_PROVIDER_SET.has(activeProvider) && !configs[activeProvider]) {
+    if (legacy?.aiApiKey || legacy?.aiModelId || legacy?.aiBaseUrl) {
+      configs[activeProvider] = {
+        apiKey: legacy.aiApiKey || null,
+        modelId: legacy.aiModelId || null,
+        baseUrl: legacy.aiBaseUrl || null,
+      }
+    }
+  }
+
+  return configs
 }
 
 const defaultSettings: Settings = {
@@ -69,6 +110,7 @@ const defaultSettings: Settings = {
   aiModelId: null,
   aiApiKey: null,
   aiBaseUrl: null,
+  aiProviderConfigs: {},
   aiPromptTemplateGenerateCodeFromComment: '',
   aiPromptTemplateCompleteComment: '',
   aiPromptTemplateCompleteCode: '',
@@ -207,6 +249,12 @@ export const getSettings = () => {
       aiModelId: settingsJson.aiModelId || null,
       aiApiKey: settingsJson.aiApiKey || null,
       aiBaseUrl: settingsJson.aiBaseUrl || null,
+      aiProviderConfigs: normalizeAiProviderConfigs(settingsJson.aiProviderConfigs, {
+        aiProvider: normalizeAiProvider(settingsJson.aiProvider),
+        aiApiKey: settingsJson.aiApiKey || null,
+        aiModelId: settingsJson.aiModelId || null,
+        aiBaseUrl: settingsJson.aiBaseUrl || null,
+      }),
       aiPromptTemplateGenerateCodeFromComment:
         settingsJson.aiPromptTemplateGenerateCodeFromComment !== undefined
           ? settingsJson.aiPromptTemplateGenerateCodeFromComment

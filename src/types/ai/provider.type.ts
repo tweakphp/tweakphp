@@ -2,6 +2,14 @@ export type AiSdkProviderId = 'openai' | 'anthropic' | 'google' | 'openai-compat
 
 export type AiProviderId = AiSdkProviderId | 'copilot'
 
+export interface AiProviderCredentials {
+  apiKey?: string | null
+  modelId?: string | null
+  baseUrl?: string | null
+}
+
+export type AiProviderConfigs = Partial<Record<AiSdkProviderId, AiProviderCredentials>>
+
 export interface AiModelInfo {
   id: string
   name: string

@@ -33,6 +33,7 @@ export const useSettingsStore = defineStore('settings', () => {
     aiModelId: '',
     aiApiKey: '',
     aiBaseUrl: '',
+    aiProviderConfigs: {},
     aiPromptTemplateGenerateCodeFromComment: '',
     aiPromptTemplateCompleteComment: '',
     aiPromptTemplateCompleteCode: '',
@@ -59,7 +60,11 @@ export const useSettingsStore = defineStore('settings', () => {
   })
 
   const setSettings = (s: any) => {
-    const merged: Settings = { ...defaultSettings, ...s }
+    const merged: Settings = {
+      ...defaultSettings,
+      ...s,
+      aiProviderConfigs: s?.aiProviderConfigs ?? {},
+    }
     // A persisted theme may no longer exist in this build (removed or renamed
     // themes): fall back to the default instead of leaving `colors` undefined.
     if (!themes.value.includes(merged.theme)) {

@@ -8,6 +8,7 @@ import {
   settingsPath,
   normalizeLanguageServer,
   normalizeAiProvider,
+  normalizeAiProviderConfigs,
 } from './settings'
 import { execSync } from 'child_process'
 import * as fs from 'node:fs'
@@ -299,6 +300,36 @@ describe('Settings Management (settings.ts)', () => {
       expect(normalizeAiProvider('google')).toBe('google')
       expect(normalizeAiProvider('openai-compatible')).toBe('openai-compatible')
       expect(normalizeAiProvider('copilot')).toBe('copilot')
+    })
+  })
+
+  describe('normalizeAiProviderConfigs', () => {
+    it('seeds config for active legacy fields when aiProviderConfigs is missing', () => {
+      const configs = normalizeAiProviderConfigs(undefined, {
+        aiProvider: 'google',
+        aiApiKey: 'AIza-123',
+        aiModelId: 'gemini-2.5-flash',
+        aiBaseUrl: null,
+      })
+
+      expect(configs).toEqual({
+        google: {
+          apiKey: 'AIza-123',
+          modelId: 'gemini-2.5-flash',
+          baseUrl: null,
+        },
+      })
+    })
+
+    it('drops unknown provider keys and preserves known ones', () => {
+      const configs = normalizeAiProviderConfigs({
+        openai: { apiKey: 'sk-1', modelId: 'gpt-4o-mini' },
+        openrouter: { apiKey: 'sk-or-1' },
+      })
+
+      expect(configs).toEqual({
+        openai: { apiKey: 'sk-1', modelId: 'gpt-4o-mini', baseUrl: null },
+      })
     })
   })
 

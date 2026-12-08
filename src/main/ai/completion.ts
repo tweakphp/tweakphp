@@ -9,7 +9,19 @@ export interface AiCompletionResult {
   error: string | null
 }
 
+const COMPLETION_TIMEOUT_MS = 15_000
+
+export function cleanCompletionText(text: string): string {
+  const fencedMatch = text.match(/^```(?:php)?\r?\n([\s\S]*?)\r?\n?```$/i)
+  if (fencedMatch) {
+    return fencedMatch[1]
+  }
+  return text
+}
+
 export class AiCompletionService {
+  private activeController: AbortController | null = null
+
   public async getCompletions(completionMetadata: AiCompletionMetadata, tab: Tab): Promise<AiCompletionResult> {
     const settings = getSettings()
     const context = completionMetadata.completionMetadata
@@ -21,32 +33,63 @@ export class AiCompletionService {
       }
     }
 
+    let model
     try {
-      const model = createAiModel({
+      model = createAiModel({
         provider: settings.aiProvider,
         modelId: settings.aiModelId,
         apiKey: settings.aiApiKey,
         baseUrl: settings.aiBaseUrl,
       })
+    } catch (error) {
+      return {
+        completion: null,
+        error: (error as Error).message,
+      }
+    }
 
-      const prompt = buildCompletionPrompt(context, tab, settings)
-      console.log('Generated Prompt:', prompt)
+    this.activeController?.abort()
+    const controller = new AbortController()
+    this.activeController = controller
 
+    const prompt = buildCompletionPrompt(context, tab, settings)
+
+    try {
       const { text } = await generateText({
         model,
         prompt,
         maxOutputTokens: 1024,
+        abortSignal: AbortSignal.any([controller.signal, AbortSignal.timeout(COMPLETION_TIMEOUT_MS)]),
       })
 
       return {
-        completion: text,
+        completion: cleanCompletionText(text),
         error: null,
       }
     } catch (error) {
-      console.log(`Error fetching ${settings.aiProvider} completions:`, error)
+      if (controller.signal.aborted) {
+        return {
+          completion: null,
+          error: null,
+        }
+      }
+
+      const err = error as Error
+      if (err.name === 'TimeoutError') {
+        return {
+          completion: null,
+          error: 'AI completion request timed out.',
+        }
+      }
+
+      console.error(`Error fetching ${settings.aiProvider} completions:`, err)
       return {
         completion: null,
-        error: (error as Error).message,
+        error: err.message,
+      }
+    } finally {
+      if (this.activeController === controller) {
+        this.activeController = null
       }
     }
   }

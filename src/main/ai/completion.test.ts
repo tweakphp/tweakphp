@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { AiCompletionService } from './completion'
+import { AiCompletionService, cleanCompletionText } from './completion'
 import { generateText } from 'ai'
 import { getSettings } from '../settings'
 import { createAiModel } from './providers'
@@ -22,7 +22,7 @@ vi.mock('./providers', async importOriginal => {
 })
 
 describe('AiCompletionService', () => {
-  let consoleLogSpy: any
+  let consoleErrorSpy: any
 
   const sampleContext = {
     completionMetadata: {
@@ -37,11 +37,16 @@ describe('AiCompletionService', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
   })
 
   afterEach(() => {
-    consoleLogSpy.mockRestore()
+    consoleErrorSpy.mockRestore()
+  })
+
+  it('strips markdown fences from completion output', () => {
+    expect(cleanCompletionText('```php\nreturn User::all();\n```')).toBe('return User::all();')
+    expect(cleanCompletionText('User::all();')).toBe('User::all();')
   })
 
   it('returns error if provider is unsupported', async () => {
@@ -83,7 +88,7 @@ describe('AiCompletionService', () => {
       aiBaseUrl: null,
     } as any)
     vi.mocked(createAiModel).mockReturnValue(fakeModel)
-    vi.mocked(generateText).mockResolvedValue({ text: 'completed code' } as any)
+    vi.mocked(generateText).mockResolvedValue({ text: '```php\ncompleted code\n```' } as any)
 
     const service = new AiCompletionService()
     const result = await service.getCompletions(sampleContext, sampleTab)
@@ -99,12 +104,43 @@ describe('AiCompletionService', () => {
         model: fakeModel,
         maxOutputTokens: 1024,
         prompt: expect.stringContaining('echo 1;<cursor>echo 2;'),
+        abortSignal: expect.any(AbortSignal),
       })
     )
     expect(result).toEqual({
       completion: 'completed code',
       error: null,
     })
+  })
+
+  it('aborts an in-flight completion when a newer request starts', async () => {
+    vi.mocked(getSettings).mockReturnValue({
+      aiApiKey: 'test-key',
+      aiProvider: 'openai',
+      aiModelId: 'gpt-4o-mini',
+    } as any)
+    vi.mocked(createAiModel).mockReturnValue({} as any)
+
+    let firstReject!: (err: Error) => void
+    let firstSignal!: AbortSignal
+    vi.mocked(generateText)
+      .mockImplementationOnce((opts: any) => {
+        firstSignal = opts.abortSignal
+        return new Promise((_resolve, reject) => {
+          firstReject = reject
+        })
+      })
+      .mockResolvedValueOnce({ text: 'second result' } as any)
+
+    const service = new AiCompletionService()
+    const firstPromise = service.getCompletions(sampleContext, sampleTab)
+    const secondPromise = service.getCompletions(sampleContext, sampleTab)
+
+    expect(firstSignal.aborted).toBe(true)
+    firstReject(new Error('Aborted'))
+
+    await expect(firstPromise).resolves.toEqual({ completion: null, error: null })
+    await expect(secondPromise).resolves.toEqual({ completion: 'second result', error: null })
   })
 
   it('returns error when generateText throws', async () => {

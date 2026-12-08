@@ -11,6 +11,10 @@ const mockSettingsStore = reactive({
     aiModelId: null as string | null,
     aiApiKey: null as string | null,
     aiBaseUrl: null as string | null,
+    aiProviderConfigs: {} as Record<
+      string,
+      { apiKey?: string | null; modelId?: string | null; baseUrl?: string | null }
+    >,
     aiPromptTemplateGenerateCodeFromComment: '',
     aiPromptTemplateCompleteComment: '',
     aiPromptTemplateCompleteCode: '',
@@ -31,11 +35,13 @@ vi.mock('../../stores/settings', () => ({
 const mockFetchModels = vi.fn()
 const mockClearModels = vi.fn()
 const mockError = ref<string | null>(null)
+const mockLoading = ref(false)
+const mockModels = ref<Array<{ id: string; name: string }>>([])
 
 vi.mock('../../composables/useAiModels', () => ({
   useAiModels: () => ({
-    models: [],
-    loading: false,
+    models: mockModels,
+    loading: mockLoading,
     error: mockError,
     fetchModels: mockFetchModels,
     clearModels: mockClearModels,
@@ -50,7 +56,10 @@ describe('AiAutocompleteSetting', () => {
     mockSettingsStore.settings.aiModelId = null
     mockSettingsStore.settings.aiApiKey = null
     mockSettingsStore.settings.aiBaseUrl = null
+    mockSettingsStore.settings.aiProviderConfigs = {}
     mockError.value = null
+    mockLoading.value = false
+    mockModels.value = []
     mockSettingsStore.settings.aiPromptTemplateGenerateCodeFromComment = ''
     mockSettingsStore.settings.aiPromptTemplateCompleteComment = ''
     mockSettingsStore.settings.aiPromptTemplateCompleteCode = ''
@@ -135,6 +144,50 @@ describe('AiAutocompleteSetting', () => {
     expect(errorAlert.exists()).toBe(true)
     expect(errorAlert.text()).toContain('Unable to fetch models')
     expect(errorAlert.text()).toContain('HTTP 401 (Unauthorized): Incorrect API key provided.')
+
+    wrapper.unmount()
+  })
+
+  it('isolates credentials per provider and renders manual model fallback for openai-compatible', async () => {
+    mockSettingsStore.settings.aiStatus = true
+    mockSettingsStore.settings.aiProvider = 'google'
+    mockSettingsStore.settings.aiApiKey = 'AIza-google'
+    mockSettingsStore.settings.aiModelId = 'gemini-2.5-flash'
+    mockSettingsStore.settings.aiProviderConfigs = {
+      openai: { apiKey: 'sk-openai', modelId: 'gpt-4o-mini', baseUrl: null },
+    }
+
+    const wrapper = mount(AiAutocompleteSetting)
+    await nextTick()
+
+    const select = wrapper.find('#ai-provider')
+    await select.setValue('openai')
+    await select.trigger('change')
+    await nextTick()
+
+    expect(mockSettingsStore.settings.aiProviderConfigs.google).toEqual({
+      apiKey: 'AIza-google',
+      modelId: 'gemini-2.5-flash',
+      baseUrl: null,
+    })
+    expect(mockSettingsStore.settings.aiApiKey).toBe('sk-openai')
+    expect(mockSettingsStore.settings.aiModelId).toBe('gpt-4o-mini')
+    expect(mockFetchModels).toHaveBeenLastCalledWith({
+      provider: 'openai',
+      apiKey: 'sk-openai',
+      baseUrl: null,
+    })
+
+    await select.setValue('openai-compatible')
+    await select.trigger('change')
+    await nextTick()
+
+    expect(mockSettingsStore.settings.aiApiKey).toBeNull()
+    mockSettingsStore.settings.aiBaseUrl = 'http://localhost:11434/v1'
+    mockError.value = 'HTTP 404 (Not Found)'
+    await nextTick()
+
+    expect(wrapper.find('#ai-model-manual').exists()).toBe(true)
 
     wrapper.unmount()
   })

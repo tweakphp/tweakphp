@@ -1,3 +1,5 @@
+import type { AiProviderConfigs } from './ai/provider.type'
+
 export type OutputMode = 'output' | 'stacked' | 'full'
 
 export type LanguageServer = 'intelephense' | 'phpantom'
@@ -28,6 +30,7 @@ export interface Settings {
   aiModelId?: string | null
   aiApiKey?: string | null
   aiBaseUrl?: string | null
+  aiProviderConfigs?: AiProviderConfigs
   aiPromptTemplateGenerateCodeFromComment: string
   aiPromptTemplateCompleteComment: string
   aiPromptTemplateCompleteCode: string

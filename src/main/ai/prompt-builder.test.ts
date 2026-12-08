@@ -88,5 +88,24 @@ describe('prompt-builder', () => {
       expect(prompt).toContain('Eloquent')
       expect(prompt).toContain('|C:User::<cursor>')
     })
+
+    it('uses the actual preceding comment even when blank lines separate comment and cursor', () => {
+      const prompt = buildCompletionPrompt(
+        {
+          language: 'php',
+          textBeforeCursor: '// fetch active users\n\n',
+          textAfterCursor: '',
+          cursorPosition: { lineNumber: 3, column: 1 },
+        },
+        { info: { name: 'Plain PHP' } } as any,
+        {
+          aiPromptTemplateGenerateCodeFromComment: 'COMMENT:{{commentLine}}',
+          aiPromptTemplateCompleteComment: '',
+          aiPromptTemplateCompleteCode: '',
+        }
+      )
+
+      expect(prompt).toBe('COMMENT:// fetch active users')
+    })
   })
 })
