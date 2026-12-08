@@ -84,3 +84,59 @@ export const buildLanguageServerInitializationOptions = (options: {
         tempDir: options.tempDir,
         licenseKey: options.intelephenseLicenseKey,
       })
+
+export interface LanguageClientHandle {
+  isRunning: () => boolean
+  stop: () => Promise<void>
+}
+
+export interface WebSocketHandle {
+  readyState: number
+  close: () => void
+}
+
+const WS_CONNECTING = 0
+const WS_OPEN = 1
+
+/**
+ * Stops a running LSP client only while its transport socket is still open,
+ * swallowing shutdown rejections so unmounting never throws on a closing socket
+ * or a client stuck in `starting` / `startFailed`.
+ */
+export const stopLanguageClientSafely = async (
+  client: LanguageClientHandle | null | undefined,
+  hasOpenSocket: () => boolean = () => true
+): Promise<void> => {
+  if (!client || !client.isRunning() || !hasOpenSocket()) {
+    return
+  }
+
+  try {
+    await client.stop()
+  } catch {
+    // Transport may close mid-shutdown; handleConnectionClosed handles cleanup.
+  }
+}
+
+export const hasOpenWebSocket = (sockets: Iterable<WebSocketHandle>): boolean => {
+  for (const socket of sockets) {
+    if (socket.readyState === WS_OPEN) {
+      return true
+    }
+  }
+  return false
+}
+
+export const closeWebSockets = (
+  sockets: Iterable<WebSocketHandle>,
+  options: { onlyConnecting?: boolean } = {}
+): void => {
+  for (const socket of sockets) {
+    const shouldClose = options.onlyConnecting
+      ? socket.readyState === WS_CONNECTING
+      : socket.readyState === WS_CONNECTING || socket.readyState === WS_OPEN
+    if (shouldClose) {
+      socket.close()
+    }
+  }
+}

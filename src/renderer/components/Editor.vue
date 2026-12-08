@@ -21,7 +21,13 @@
   import ToastAlert from '@/components/ToastAlert.vue'
   import events from '../events'
   import { normalizedSnippetLength } from '../utils/snippet-insertion'
-  import { buildLanguageServerInitializationOptions, isWslWorkspacePath } from '../utils/language-server'
+  import {
+    buildLanguageServerInitializationOptions,
+    closeWebSockets,
+    hasOpenWebSocket,
+    isWslWorkspacePath,
+    stopLanguageClientSafely,
+  } from '../utils/language-server'
   import { registerCopilotCompletion } from '../utils/copilot-completion'
 
   const settingsStore = useSettingsStore()
@@ -361,7 +367,6 @@
   onBeforeUnmount(async () => {
     disposed = true
     if (connectionInterval) clearInterval(connectionInterval)
-    for (const socket of sockets) socket.close()
     if (props.language === 'php' && !props.readonly && props.path && !isWslWorkspacePath(props.path)) {
       lspStore.setDisconnected()
     }
@@ -379,6 +384,19 @@
 
       editor.dispose()
     }
+
+    // Stop the LSP client before closing open sockets or disposing the model
+    // so shutdown/exit travel over an open socket and didClose isn't sent to a dead one.
+    if (!clientStarting) {
+      await stopLanguageClientSafely(languageClient, () => hasOpenWebSocket(sockets))
+      closeWebSockets(sockets)
+      languageClient = null
+    } else {
+      // Let an in-flight start() settle on an OPEN socket; webSocket.onopen's
+      // finally block stops and closes it once start() resolves or rejects.
+      closeWebSockets(sockets, { onlyConnecting: true })
+    }
+
     if (editorModel && managedModels.has(editorModel)) {
       const remaining = managedModels.get(editorModel)! - 1
       if (remaining === 0) {
@@ -387,10 +405,6 @@
       } else {
         managedModels.set(editorModel, remaining)
       }
-    }
-    if (languageClient && !clientStarting) {
-      if (languageClient.isRunning()) await languageClient.stop()
-      await languageClient.dispose()
     }
   })
 
@@ -418,9 +432,12 @@
   }
 
   const reconnectLsp = async () => {
-    if (languageClient && languageClient.isRunning()) {
-      await languageClient.stop()
-      await languageClient.dispose()
+    if (!clientStarting) {
+      await stopLanguageClientSafely(languageClient, () => hasOpenWebSocket(sockets))
+      closeWebSockets(sockets)
+      languageClient = null
+    } else {
+      closeWebSockets(sockets, { onlyConnecting: true })
     }
 
     await createWebSocketClient(`ws://127.0.0.1:${window.platformInfo.getLspPort()}`)
@@ -443,29 +460,28 @@
           reader: new WebSocketMessageReader(socket),
           writer: new WebSocketMessageWriter(socket),
         }
-        languageClient = createLanguageClient(messageTransports)
-
-        messageTransports.reader.onClose(async () => {
-          if (languageClient && languageClient.isRunning()) {
-            await languageClient.stop()
-          }
-        })
+        const client = createLanguageClient(messageTransports)
+        languageClient = client
 
         try {
           clientStarting = true
-          await languageClient.start()
-          clientStarting = false
-          if (disposed) {
-            await languageClient.stop()
-            await languageClient.dispose()
-          } else {
+          await client.start()
+          if (!disposed) {
             lspStore.setConnected()
           }
-        } catch (e) {
+        } catch {
+          if (!disposed) {
+            lspStore.setDisconnected()
+          }
+        } finally {
           clientStarting = false
-          if (disposed) await languageClient.dispose()
-          if (!disposed) lspStore.setDisconnected()
-          // reject(error)
+          if (disposed) {
+            await stopLanguageClientSafely(client, () => webSocket.readyState === WebSocket.OPEN)
+            closeWebSockets([webSocket])
+            if (languageClient === client) {
+              languageClient = null
+            }
+          }
         }
 
         resolve()

@@ -1,11 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   buildIntelephenseInitializationOptions,
   buildLanguageServerInitializationOptions,
   buildPhpantomInitializationOptions,
+  closeWebSockets,
   getLspUnavailableReason,
+  hasOpenWebSocket,
   intelephenseStoragePath,
   isWslWorkspacePath,
+  stopLanguageClientSafely,
   IntelephenseInitializationOptions,
   PhpantomInitializationOptions,
 } from './language-server'
@@ -133,5 +136,65 @@ describe('buildIntelephenseInitializationOptions', () => {
     expect(options.files.maxSize).toBe(100_000_000)
     expect(options.files.exclude).toContain('**/node_modules/**')
     expect(options.files.exclude).toContain('**/.git/**')
+  })
+})
+
+describe('stopLanguageClientSafely', () => {
+  it('stops a running client while an open socket exists', async () => {
+    const stop = vi.fn().mockResolvedValue(undefined)
+    await stopLanguageClientSafely({ isRunning: () => true, stop }, () => true)
+
+    expect(stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('skips stopping when the client is not running (e.g. starting or startFailed)', async () => {
+    const stop = vi.fn().mockRejectedValue(new Error('Client is not running'))
+    await stopLanguageClientSafely({ isRunning: () => false, stop }, () => true)
+    await stopLanguageClientSafely(null, () => true)
+
+    expect(stop).not.toHaveBeenCalled()
+  })
+
+  it('skips stopping when the transport socket is already closing or closed', async () => {
+    const stop = vi.fn().mockResolvedValue(undefined)
+    await stopLanguageClientSafely({ isRunning: () => true, stop }, () => false)
+
+    expect(stop).not.toHaveBeenCalled()
+  })
+
+  it('swallows errors if stop() rejects mid-shutdown', async () => {
+    const stop = vi.fn().mockRejectedValue(new Error('WebSocket is already in CLOSING or CLOSED state.'))
+    await expect(stopLanguageClientSafely({ isRunning: () => true, stop }, () => true)).resolves.toBeUndefined()
+  })
+})
+
+describe('WebSocket lifecycle helpers', () => {
+  it('detects whether any socket is open', () => {
+    expect(
+      hasOpenWebSocket([
+        { readyState: 0, close: vi.fn() },
+        { readyState: 2, close: vi.fn() },
+      ])
+    ).toBe(false)
+    expect(hasOpenWebSocket([{ readyState: 1, close: vi.fn() }])).toBe(true)
+  })
+
+  it('closes connecting and open sockets, or only connecting sockets when requested', () => {
+    const connecting = { readyState: 0, close: vi.fn() }
+    const open = { readyState: 1, close: vi.fn() }
+    const closing = { readyState: 2, close: vi.fn() }
+    const closed = { readyState: 3, close: vi.fn() }
+
+    closeWebSockets([connecting, open, closing, closed], { onlyConnecting: true })
+    expect(connecting.close).toHaveBeenCalledTimes(1)
+    expect(open.close).not.toHaveBeenCalled()
+    expect(closing.close).not.toHaveBeenCalled()
+    expect(closed.close).not.toHaveBeenCalled()
+
+    closeWebSockets([connecting, open, closing, closed])
+    expect(connecting.close).toHaveBeenCalledTimes(2)
+    expect(open.close).toHaveBeenCalledTimes(1)
+    expect(closing.close).not.toHaveBeenCalled()
+    expect(closed.close).not.toHaveBeenCalled()
   })
 })
