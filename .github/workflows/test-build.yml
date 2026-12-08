@@ -63,9 +63,9 @@ jobs:
             const files = asar.listPackage(process.argv[1]);
             const nm = new Set(files.filter((f) => f.startsWith("/node_modules/")).map((f) => {
               const parts = f.split("/");
-              return parts[2]?.startsWith("@") ? `${parts[2]}/${parts[3]}` : parts[2];
-            }));
-            const allowed = new Set(["intelephense", "better-sqlite3", "bindings", "@github/copilot-language-server", ".bin"]);
+              return parts[2]?.startsWith("@") ? (parts[3] ? `${parts[2]}/${parts[3]}` : null) : parts[2];
+            }).filter(Boolean));
+            const allowed = new Set(["intelephense", "better-sqlite3", "bindings", "file-uri-to-path", "@github/copilot-language-server", ".bin"]);
             const bad = [...nm].filter((x) => !allowed.has(x));
             if (bad.length) {
               console.error("::error::unexpected node_modules packages in app.asar:", bad.join(", "));

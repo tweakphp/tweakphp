@@ -49,6 +49,7 @@
       "node_modules/intelephense/**",
       "node_modules/better-sqlite3/**",
       "node_modules/bindings/**",
+      "node_modules/file-uri-to-path/**",
       "node_modules/@github/copilot-language-server/**",
       "!**/node_modules/@github/copilot-darwin-*/**",
       "!**/node_modules/@github/copilot-linux-*/**",
