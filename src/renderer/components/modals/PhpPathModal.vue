@@ -12,6 +12,15 @@
   import router from '../../router'
   import { useSettingsStore } from '../../stores/settings'
 
+  type PhpRequiredReason = 'missing' | 'wsl-php-invalid'
+
+  interface PhpRequiredDetail {
+    tabId?: number
+    reason?: PhpRequiredReason
+    distro?: string
+    details?: string
+  }
+
   const settingsStore = useSettingsStore()
 
   const modal = ref<InstanceType<typeof Modal> | null>(null)
@@ -21,8 +30,20 @@
   const detectedPaths = ref<string[]>([])
   const validationError = ref('')
   const returnTabId = ref<number | null>(null)
+  const reason = ref<PhpRequiredReason>('missing')
+  const wslDistro = ref('')
+  const errorDetails = ref('')
 
   const trimmedPhpPath = computed(() => phpPath.value.trim())
+  const isWslInvalid = computed(() => reason.value === 'wsl-php-invalid')
+  const modalTitle = computed(() => {
+    if (!isWslInvalid.value) return 'PHP path is not set'
+    return wslDistro.value ? `PHP not found in WSL (${wslDistro.value})` : 'PHP not found in WSL'
+  })
+  const modalSubtitle = computed(() =>
+    isWslInvalid.value ? 'WSL local execution configuration' : 'Local PHP configuration required'
+  )
+  const wslExamplePath = computed(() => `\\\\wsl.localhost\\${wslDistro.value || 'Ubuntu'}\\usr\\bin\\php`)
 
   let detectRequest = 0
 
@@ -37,7 +58,7 @@
   }
 
   const phpRequiredListener = (event: Event) => {
-    const detail = (event as CustomEvent<{ tabId?: number } | undefined>).detail
+    const detail = (event as CustomEvent<PhpRequiredDetail | undefined>).detail
     if (typeof detail?.tabId === 'number') {
       returnTabId.value = detail.tabId
     } else if (!modal.value?.isModalOpen) {
@@ -48,6 +69,9 @@
       return
     }
 
+    reason.value = detail?.reason === 'wsl-php-invalid' ? 'wsl-php-invalid' : 'missing'
+    wslDistro.value = detail?.distro?.trim() ?? ''
+    errorDetails.value = detail?.details?.trim() ?? ''
     phpPath.value = settingsStore.settings.php ?? ''
     detectedPaths.value = []
     hasScanned.value = false
@@ -132,6 +156,9 @@
     clearDetectListener()
     detecting.value = false
     returnTabId.value = null
+    reason.value = 'missing'
+    wslDistro.value = ''
+    errorDetails.value = ''
   }
 
   onMounted(() => {
@@ -160,14 +187,41 @@
           <CommandLineIcon class="size-5 text-primary-500" />
         </div>
         <div>
-          <div>PHP path is not set</div>
-          <p class="text-xs font-normal opacity-60">Local PHP configuration required</p>
+          <div>{{ modalTitle }}</div>
+          <p class="text-xs font-normal opacity-60">{{ modalSubtitle }}</p>
         </div>
       </div>
     </template>
 
     <div class="space-y-4">
-      <Alert variant="warning">
+      <Alert v-if="isWslInvalid" variant="error" title="Could not run PHP inside WSL">
+        <p>
+          This project runs inside WSL<template v-if="wslDistro"> ({{ wslDistro }})</template>, but TweakPHP could not
+          start PHP<template v-if="settingsStore.settings.php">
+            using <code>{{ settingsStore.settings.php }}</code></template
+          >.
+        </p>
+        <ul class="mt-1.5 list-disc space-y-1 pl-4">
+          <li>
+            Click <strong>Detect PHP</strong> and select a WSL PHP binary, or enter a path like
+            <code>{{ wslExamplePath }}</code
+            >.
+          </li>
+          <li>
+            If PHP is not installed in {{ wslDistro || 'this WSL distro' }} yet, install it inside WSL (e.g.
+            <code>sudo apt install php-cli</code>).
+          </li>
+          <li>
+            If this project runs in a container or remote environment, switch to <strong>Docker</strong>,
+            <strong>SSH</strong>, or <strong>Kubernetes</strong> in the toolbar.
+          </li>
+        </ul>
+        <pre
+          v-if="errorDetails"
+          class="mt-2 max-h-24 overflow-y-auto rounded border border-red-500/20 bg-black/5 dark:bg-black/30 p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words select-text"
+          >{{ errorDetails }}</pre>
+      </Alert>
+      <Alert v-else variant="warning">
         TweakPHP needs the path to your local PHP executable to run and inspect local projects. Enter it below or scan
         common system locations.
       </Alert>
@@ -178,7 +232,7 @@
           <TextInput
             id="php-path-modal-input"
             v-model="phpPath"
-            placeholder="e.g. C:\php\php.exe or /usr/bin/php"
+            :placeholder="isWslInvalid ? wslExamplePath : 'e.g. C:\\php\\php.exe or /usr/bin/php'"
             aria-label="PHP executable path"
             class="flex-1 h-8 font-mono text-xs"
             autofocus

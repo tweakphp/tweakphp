@@ -249,6 +249,27 @@ export const executeWindows = (
   })
 }
 
+const WSL_PHP_LAUNCH_ERROR_PATTERN =
+  /\bnot found\b|no such file or directory|permission denied|is a directory|execvpe\([^)]+\)\s+failed|wsl_e_/i
+
+const stripNullBytes = (value: string): string => value.replace(/\u0000/g, '')
+
+const isWslPhpLaunchFailure = (
+  stderrText: string,
+  stdoutText: string,
+  exitCode: number | null,
+  spawnError?: string
+): boolean => {
+  const combined = `${stderrText}\n${stdoutText}\n${spawnError ?? ''}`
+  if (/could not open input file/i.test(combined)) {
+    return false
+  }
+  if (exitCode === 126 || exitCode === 127 || Boolean(spawnError)) {
+    return true
+  }
+  return WSL_PHP_LAUNCH_ERROR_PATTERN.test(combined)
+}
+
 export const executeStreamingWindows = (
   connection: ConnectionConfig,
   pharPath: string,
@@ -260,6 +281,7 @@ export const executeStreamingWindows = (
 ): Promise<void> => {
   return new Promise(resolve => {
     const targetPath = connection.path
+    const isWslProject = getWslDetails(targetPath).isWsl
     const wslContext = resolveWslContext(targetPath, connection.php)
 
     let phpPath = connection.php
@@ -298,62 +320,109 @@ export const executeStreamingWindows = (
     onChild?.(child)
 
     let buffer = ''
+    let nonProtocolStdout = ''
+    let stderrOutput = ''
+    let receivedProtocolEvent = false
+    let finished = false
+
+    const appendNonProtocolStdout = (line: string) => {
+      if (receivedProtocolEvent || nonProtocolStdout.length >= 4096) return
+      const cleaned = stripNullBytes(line).trim()
+      if (cleaned) {
+        nonProtocolStdout = nonProtocolStdout ? `${nonProtocolStdout}\n${cleaned}` : cleaned
+      }
+    }
+
+    const handleProtocolLine = (line: string): boolean => {
+      const trimmed = line.trim()
+      if (trimmed.startsWith('TWEAKPHP_STREAM:')) {
+        const rawJson = trimmed.substring('TWEAKPHP_STREAM:'.length)
+        try {
+          const eventData = JSON.parse(rawJson)
+          receivedProtocolEvent = true
+          if (onEvent) {
+            onEvent(eventData)
+          }
+        } catch (e) {
+          console.error('Failed to parse stream event:', e, rawJson)
+        }
+        return true
+      }
+      if (trimmed.startsWith('TWEAKPHP_ERROR:')) {
+        const errorJson = trimmed.substring('TWEAKPHP_ERROR:'.length)
+        let parsed: any = null
+        try {
+          parsed = JSON.parse(errorJson)
+        } catch (e) {
+          parsed = errorJson
+        }
+        receivedProtocolEvent = true
+        if (onEvent) {
+          onEvent({ type: 'error', error: parsed })
+        }
+        return true
+      }
+      return false
+    }
+
+    const finalize = (exitCode: number | null, spawnError?: string) => {
+      if (finished) return
+      finished = true
+
+      if (buffer.trim()) {
+        if (!handleProtocolLine(buffer)) {
+          appendNonProtocolStdout(buffer)
+        }
+      }
+
+      if (
+        isWslProject &&
+        wslContext &&
+        !receivedProtocolEvent &&
+        isWslPhpLaunchFailure(stderrOutput, nonProtocolStdout, exitCode, spawnError)
+      ) {
+        const details = (stderrOutput.trim() || nonProtocolStdout.trim() || spawnError || '').trim()
+        onEvent?.({
+          type: 'wsl.php-invalid',
+          distro: wslContext.distro,
+          details,
+        })
+      }
+
+      resolve()
+    }
+
     child.stdout.on('data', (chunk: Buffer) => {
       buffer += chunk.toString('utf8')
       const lines = buffer.split('\n')
       buffer = lines.pop() ?? ''
 
       for (const line of lines) {
-        const trimmed = line.trim()
-        if (trimmed.startsWith('TWEAKPHP_STREAM:')) {
-          const rawJson = trimmed.substring('TWEAKPHP_STREAM:'.length)
-          try {
-            const eventData = JSON.parse(rawJson)
-            if (onEvent) {
-              onEvent(eventData)
-            }
-          } catch (e) {
-            console.error('Failed to parse stream event:', e, rawJson)
-          }
-        } else if (trimmed.startsWith('TWEAKPHP_ERROR:')) {
-          const errorJson = trimmed.substring('TWEAKPHP_ERROR:'.length)
-          let parsed: any = null
-          try {
-            parsed = JSON.parse(errorJson)
-          } catch (e) {
-            parsed = errorJson
-          }
-          if (onEvent) {
-            onEvent({ type: 'error', error: parsed })
-          }
+        if (!handleProtocolLine(line)) {
+          appendNonProtocolStdout(line)
         }
       }
     })
 
     child.stderr.on('data', (chunk: Buffer) => {
-      const text = chunk.toString('utf8').trim()
-      if (text && onEvent) {
-        onEvent({ type: 'output', index: 0, data: text })
+      const text = stripNullBytes(chunk.toString('utf8')).trim()
+      if (text) {
+        stderrOutput = stderrOutput ? `${stderrOutput}\n${text}` : text
+        if (onEvent) {
+          onEvent({ type: 'output', index: 0, data: text })
+        }
       }
     })
 
-    child.on('close', () => {
-      if (buffer.trim().startsWith('TWEAKPHP_STREAM:')) {
-        try {
-          const eventData = JSON.parse(buffer.trim().substring('TWEAKPHP_STREAM:'.length))
-          if (onEvent) {
-            onEvent(eventData)
-          }
-        } catch (e) {}
-      }
-      resolve()
+    child.on('close', exitCode => {
+      finalize(exitCode)
     })
 
     child.on('error', err => {
-      if (onEvent) {
+      if (!(isWslProject && wslContext) && onEvent) {
         onEvent({ type: 'error', error: { message: err.message } })
       }
-      resolve()
+      finalize(null, err.message)
     })
   })
 }

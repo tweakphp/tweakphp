@@ -41,6 +41,7 @@ type StreamEvent =
       implicit?: boolean
     }
   | { type: 'error'; error?: unknown }
+  | { type: 'wsl.php-invalid'; distro?: string; details?: string }
 
 type ResultPayload = Omit<Result, 'html'> & { html?: string }
 
@@ -97,6 +98,12 @@ const parseStreamEvent = (value: unknown): StreamEvent | null => {
       }
     case 'error':
       return { type: 'error', error: value.error }
+    case 'wsl.php-invalid':
+      return {
+        type: 'wsl.php-invalid',
+        distro: typeof value.distro === 'string' ? value.distro : undefined,
+        details: typeof value.details === 'string' ? value.details : undefined,
+      }
     default:
       return null
   }
@@ -244,6 +251,23 @@ const handleExecuteStream = (event: Event) => {
   } else if (streamEvent.type === 'error') {
     run.receivedStreamOutput = true
     results.push(parseTweakPhpError(streamEvent.error ?? 'Error'))
+  } else if (streamEvent.type === 'wsl.php-invalid') {
+    if (!run.receivedStreamOutput && streamEvent.details) {
+      run.receivedStreamOutput = true
+      results.push({ line: 0, code: '', output: stripAnsi(streamEvent.details), html: '' })
+    }
+    if (!tabsStore.current || tabsStore.current.id === detail.tabId) {
+      events.dispatchEvent(
+        new CustomEvent('settings.php-required', {
+          detail: {
+            tabId: detail.tabId,
+            reason: 'wsl-php-invalid',
+            distro: streamEvent.distro,
+            details: streamEvent.details,
+          },
+        })
+      )
+    }
   }
 
   if (run.stagedResults) return

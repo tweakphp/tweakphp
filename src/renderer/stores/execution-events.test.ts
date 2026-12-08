@@ -357,4 +357,32 @@ describe('execution-events router', () => {
     expect(joinResultOutputs(visibleResults(results, 'explicit'))).toBe('')
     expect(visibleResults(results, 'all')[0].output).toBe('User {...}')
   })
+
+  it('dispatches settings.php-required with wsl-php-invalid context on wsl.php-invalid event', () => {
+    const tabsStore = useTabsStore()
+    seedTabs(tabsStore, [makeTab({ id: 5 })])
+    tabsStore.setCurrent(tabsStore.findTab(5)!)
+
+    const listener = vi.fn()
+    events.addEventListener('settings.php-required', listener)
+
+    start(5, true)
+    streamEvent(5, {
+      type: 'wsl.php-invalid',
+      distro: 'Ubuntu',
+      details: 'tweakphp: 1: exec: php: not found',
+    })
+    replyEvent({ tabId: 5, streamingDone: true })
+
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect((listener.mock.calls[0][0] as CustomEvent).detail).toEqual({
+      tabId: 5,
+      reason: 'wsl-php-invalid',
+      distro: 'Ubuntu',
+      details: 'tweakphp: 1: exec: php: not found',
+    })
+    expect(tabsStore.findTab(5)!.result[0].output).toBe('tweakphp: 1: exec: php: not found')
+
+    events.removeEventListener('settings.php-required', listener)
+  })
 })
