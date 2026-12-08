@@ -6,7 +6,8 @@
   import TitleBar from './components/TitleBar.vue'
   import WorkspaceList from './components/WorkspaceList.vue'
   import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-  import { useTabsStore, isRemoteOnly } from './stores/tabs'
+  import { useTabsStore } from './stores/tabs'
+  import { getLspUnavailableReason } from './utils/language-server'
   import { useHistoryStore } from './stores/history'
   import router from './router/index'
   import events from './events'
@@ -56,10 +57,9 @@
     window.ipcRenderer.send('lsp.restart')
   }
 
-  // Remote-only projects have no local code, so the LSP (which indexes the
-  // local workspace) cannot run for them: show a neutral indicator instead
-  // of the misleading "disconnected" one.
-  const isRemoteProject = computed(() => isRemoteOnly(tabStore.current))
+  // Remote-only and WSL projects cannot run the local LSP: show a neutral
+  // indicator instead of the misleading "disconnected" one.
+  const lspUnavailableReason = computed(() => getLspUnavailableReason(tabStore.current))
 
   const tabInfo = computed(() => {
     const info = tabStore.current?.info
@@ -325,11 +325,7 @@
                 </RouterLink>
               </div>
               <div v-if="!isUtilityPage" class="flex items-center justify-center gap-2">
-                <div
-                  v-if="isRemoteProject"
-                  class="flex items-center opacity-50"
-                  v-tippy="'LSP is not available for remote-only projects'"
-                >
+                <div v-if="lspUnavailableReason" class="flex items-center opacity-50" v-tippy="lspUnavailableReason">
                   <ServerIcon class="size-4" />
                 </div>
                 <div
@@ -338,14 +334,14 @@
                   v-tippy="lspStatusTooltip"
                   @click="handleLspReconnect"
                 >
-                  <div
-                    class="rounded-full size-4"
+                  <ServerIcon
+                    class="size-4"
                     :class="{
-                      'bg-green-500': lspStore.status === 'connected',
-                      'bg-yellow-500': lspStore.status === 'connecting',
-                      'bg-red-500': lspStore.status === 'disconnected',
+                      'text-green-500': lspStore.status === 'connected',
+                      'text-yellow-500': lspStore.status === 'connecting',
+                      'text-red-500': lspStore.status === 'disconnected',
                     }"
-                  ></div>
+                  />
                 </div>
                 <InformationCircleIcon
                   v-if="tabInfo"

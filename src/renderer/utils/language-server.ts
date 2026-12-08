@@ -7,6 +7,16 @@ import { LanguageServer } from '../../types/settings.type'
 export const isWslWorkspacePath = (workspacePath: string | undefined): boolean =>
   /^[\\/]{2}wsl(\.localhost|\$)[\\/]/i.test(workspacePath ?? '')
 
+// Projects without a local path (remote-only) or hosted behind the WSL 9P
+// network bridge cannot run the local LSP, so the status bar shows a neutral
+// indicator instead of a misleading disconnected state.
+export const getLspUnavailableReason = (tab: { path?: string } | null | undefined): string | null => {
+  if (!tab) return null
+  if (!tab.path) return 'LSP is not available for remote-only projects'
+  if (isWslWorkspacePath(tab.path)) return 'LSP is not available for WSL workspaces'
+  return null
+}
+
 const DEFAULT_EXCLUDED_FILES = [
   '**/.git/**',
   '**/CVS/**',
