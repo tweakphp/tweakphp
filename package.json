@@ -130,7 +130,7 @@
       "gatekeeperAssess": false,
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
-      "x64ArchFiles": "**/@github/copilot-language-server/dist/{bin,compiled}/darwin/**",
+      "x64ArchFiles": "**/{@github/copilot-language-server/dist/{bin,compiled}/darwin,phpantom}/**",
       "extraResources": [
         {
           "from": "phpantom-bin",
