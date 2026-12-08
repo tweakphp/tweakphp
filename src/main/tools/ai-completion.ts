@@ -38,21 +38,19 @@ export class AiCompletion {
       }
     }
 
-    const prompt = this.buildPrompt(context, tab)
-
-    console.log('Generated Prompt:', prompt)
-
     try {
       switch (settings.aiProvider) {
-        case 'openrouter':
+        case 'openrouter': {
           if (!settings.aiModelId) {
             return {
               completion: null,
               error: 'AI model ID is not set for OpenRouter.',
             }
           }
+          const prompt = this.buildPrompt(context, tab)
+          console.log('Generated Prompt:', prompt)
           try {
-            const response = await this.fetchOpenRouter(settings.aiApiKey, settings.aiModelId, prompt)
+            const response = await this.fetchOpenRouter(settings.aiApiKey as string, settings.aiModelId!, prompt)
             return {
               completion: response,
               error: null,
@@ -64,6 +62,7 @@ export class AiCompletion {
               error: (error as Error).message,
             }
           }
+        }
         default:
           return {
             completion: null,

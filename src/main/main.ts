@@ -20,6 +20,7 @@ import url from 'url'
 
 import { fixPath } from './utils/fix-path.ts'
 import { AiCompletion } from './tools/ai-completion.ts'
+import { CopilotLspService } from './tools/copilot-lsp.ts'
 import { Tab } from '../types/tab.type.ts'
 import { initLogger } from './utils/logger.ts'
 
@@ -171,6 +172,7 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', async () => {
   await lsp.shutdown()
+  await copilotLsp.stop()
   const mcpServer = mcp.getMCPServer()
   if (mcpServer.isRunning()) {
     await mcpServer.stop()
@@ -192,6 +194,11 @@ ipcMain.on('lsp.restart', async event => {
   }
 })
 
+const copilotLsp = new CopilotLspService({
+  notify: (channel, payload) => {
+    window?.webContents?.send(channel, payload)
+  },
+})
 const aiService = new AiCompletion()
 
 ipcMain.handle('ai:get-completion', async (_event, { context, tab }) => {
@@ -200,4 +207,76 @@ ipcMain.handle('ai:get-completion', async (_event, { context, tab }) => {
   } catch (error: any) {
     return { completion: [], error: error.message }
   }
+})
+
+ipcMain.handle('copilot:sign-in', async () => {
+  try {
+    return await copilotLsp.signIn()
+  } catch (error: any) {
+    return { success: false, user: null, error: error.message }
+  }
+})
+
+ipcMain.handle('copilot:sign-out', async () => {
+  try {
+    await copilotLsp.signOut()
+    return { success: true }
+  } catch (error: any) {
+    return { success: false, error: error.message }
+  }
+})
+
+ipcMain.handle('copilot:status', async () => {
+  try {
+    return await copilotLsp.getStatus()
+  } catch (error: any) {
+    return {
+      signedIn: false,
+      user: null,
+      kind: 'Error',
+      busy: false,
+      message: error.message,
+    }
+  }
+})
+
+ipcMain.handle('copilot:stop', async () => {
+  await copilotLsp.stop()
+  return { success: true }
+})
+
+ipcMain.handle('copilot:set-workspace', async (_event, folderPath: string | null) => {
+  await copilotLsp.setWorkspaceFolder(folderPath)
+})
+
+ipcMain.handle('copilot:did-open', async (_event, doc) => {
+  await copilotLsp.didOpen(doc)
+})
+
+ipcMain.handle('copilot:did-change', async (_event, params) => {
+  await copilotLsp.didChange(params)
+})
+
+ipcMain.handle('copilot:did-focus', async (_event, uri: string | null) => {
+  await copilotLsp.didFocus(uri)
+})
+
+ipcMain.handle('copilot:did-close', async (_event, uri: string) => {
+  await copilotLsp.didClose(uri)
+})
+
+ipcMain.handle('copilot:inline-completion', async (_event, params) => {
+  return await copilotLsp.getInlineCompletions(params)
+})
+
+ipcMain.on('copilot:cancel-inline-completion', (_event, requestId: string) => {
+  copilotLsp.cancelInlineCompletion(requestId)
+})
+
+ipcMain.handle('copilot:did-show-completion', async (_event, item) => {
+  await copilotLsp.didShowCompletion(item)
+})
+
+ipcMain.handle('copilot:accept-completion', async (_event, command) => {
+  await copilotLsp.acceptCompletion(command)
 })
