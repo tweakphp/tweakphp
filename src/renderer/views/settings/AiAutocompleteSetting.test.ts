@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { mount } from '@vue/test-utils'
-import { reactive, nextTick } from 'vue'
+import { reactive, nextTick, ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AiAutocompleteSetting from './AiAutocompleteSetting.vue'
 
@@ -10,6 +10,7 @@ const mockSettingsStore = reactive({
     aiProvider: null as string | null,
     aiModelId: null as string | null,
     aiApiKey: null as string | null,
+    aiBaseUrl: null as string | null,
     aiPromptTemplateGenerateCodeFromComment: '',
     aiPromptTemplateCompleteComment: '',
     aiPromptTemplateCompleteCode: '',
@@ -27,12 +28,17 @@ vi.mock('../../stores/settings', () => ({
   useSettingsStore: () => mockSettingsStore,
 }))
 
-vi.mock('../../composables/useOpenrouter', () => ({
-  useOpenRouter: () => ({
+const mockFetchModels = vi.fn()
+const mockClearModels = vi.fn()
+const mockError = ref<string | null>(null)
+
+vi.mock('../../composables/useAiModels', () => ({
+  useAiModels: () => ({
     models: [],
     loading: false,
-    error: null,
-    fetchModels: vi.fn(),
+    error: mockError,
+    fetchModels: mockFetchModels,
+    clearModels: mockClearModels,
   }),
 }))
 
@@ -43,6 +49,8 @@ describe('AiAutocompleteSetting', () => {
     mockSettingsStore.settings.aiProvider = null
     mockSettingsStore.settings.aiModelId = null
     mockSettingsStore.settings.aiApiKey = null
+    mockSettingsStore.settings.aiBaseUrl = null
+    mockError.value = null
     mockSettingsStore.settings.aiPromptTemplateGenerateCodeFromComment = ''
     mockSettingsStore.settings.aiPromptTemplateCompleteComment = ''
     mockSettingsStore.settings.aiPromptTemplateCompleteCode = ''
@@ -74,11 +82,59 @@ describe('AiAutocompleteSetting', () => {
     await nextTick()
 
     expect(wrapper.find('#ai-provider').exists()).toBe(true)
+    expect(wrapper.find('#ai-provider option[value="openrouter"]').exists()).toBe(false)
+    expect(wrapper.find('#ai-provider option[value="openai"]').exists()).toBe(true)
+    expect(wrapper.find('#ai-provider option[value="anthropic"]').exists()).toBe(true)
+    expect(wrapper.find('#ai-provider option[value="google"]').exists()).toBe(true)
+    expect(wrapper.find('#ai-provider option[value="openai-compatible"]').exists()).toBe(true)
+    expect(wrapper.find('#ai-provider option[value="copilot"]').exists()).toBe(true)
     expect(wrapper.find('#api-key').exists()).toBe(true)
     expect(wrapper.text()).toContain('Customization prompt')
     expect(wrapper.find('#ai-prompt-template-generate-code-from-comment').exists()).toBe(true)
     expect(wrapper.find('#ai-prompt-template-complete-comment').exists()).toBe(true)
     expect(wrapper.find('#ai-prompt-template-complete-code').exists()).toBe(true)
+
+    wrapper.unmount()
+  })
+
+  it('shows base URL and fetches models for openai-compatible when baseUrl is set', async () => {
+    mockSettingsStore.settings.aiStatus = true
+    mockSettingsStore.settings.aiProvider = 'openai-compatible'
+    mockSettingsStore.settings.aiBaseUrl = 'http://localhost:11434/v1'
+
+    const wrapper = mount(AiAutocompleteSetting)
+    await nextTick()
+
+    expect(wrapper.find('#ai-base-url').exists()).toBe(true)
+    expect(wrapper.find('#ai-model').exists()).toBe(true)
+    expect(mockFetchModels).toHaveBeenCalledWith({
+      provider: 'openai-compatible',
+      apiKey: null,
+      baseUrl: 'http://localhost:11434/v1',
+    })
+
+    wrapper.unmount()
+  })
+
+  it('renders Alert components for missing credentials and fetch errors', async () => {
+    mockSettingsStore.settings.aiStatus = true
+    mockSettingsStore.settings.aiProvider = 'openai'
+
+    const wrapper = mount(AiAutocompleteSetting)
+    await nextTick()
+
+    const infoAlert = wrapper.find('[role="status"]')
+    expect(infoAlert.exists()).toBe(true)
+    expect(infoAlert.text()).toContain('Enter your API key above to fetch available models.')
+
+    mockSettingsStore.settings.aiApiKey = 'bad-key'
+    mockError.value = 'HTTP 401 (Unauthorized): Incorrect API key provided.'
+    await nextTick()
+
+    const errorAlert = wrapper.find('[role="alert"]')
+    expect(errorAlert.exists()).toBe(true)
+    expect(errorAlert.text()).toContain('Unable to fetch models')
+    expect(errorAlert.text()).toContain('HTTP 401 (Unauthorized): Incorrect API key provided.')
 
     wrapper.unmount()
   })

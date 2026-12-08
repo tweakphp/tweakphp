@@ -4,8 +4,9 @@
   import { useSettingsStore } from '../../stores/settings'
   import SelectInput from '../../components/SelectInput.vue'
   import TextInput from '../../components/TextInput.vue'
-  import { useOpenRouter } from '../../composables/useOpenrouter'
+  import { useAiModels } from '../../composables/useAiModels'
   import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
+  import type { AiSdkProviderId } from '../../../types/ai/provider.type'
   import type { CopilotStatus } from '../../../types/copilot.type'
   import SwitchInput from '@/components/SwitchInput.vue'
   import TextareaInput from '@/components/TextareaInput.vue'
@@ -16,6 +17,7 @@
   } from '../../../types/ai/prompts.ts'
   import PrimaryButton from '@/components/PrimaryButton.vue'
   import ArrowPathIcon from '@/components/icons/ArrowPathIcon.vue'
+  import Alert from '@/components/Alert.vue'
   import ToastAlert from '@/components/ToastAlert.vue'
   import FormField from '@/components/forms/FormField.vue'
 
@@ -44,7 +46,16 @@
     },
   })
 
-  const { models, loading, error, fetchModels } = useOpenRouter()
+  const aiBaseUrl = computed({
+    get: () => settingsStore.settings.aiBaseUrl ?? '',
+    set: (value: string) => {
+      settingsStore.settings.aiBaseUrl = value || null
+    },
+  })
+
+  const AI_SDK_PROVIDERS: AiSdkProviderId[] = ['openai', 'anthropic', 'google', 'openai-compatible']
+
+  const { models, loading, error, fetchModels, clearModels } = useAiModels()
 
   const copilotStatus = ref<CopilotStatus>({
     signedIn: false,
@@ -62,6 +73,29 @@
   let unsubscribeStatusChanged: (() => void) | null = null
 
   const isCopilotProvider = computed(() => settingsStore.settings.aiProvider === 'copilot')
+  const isAiSdkProviderSelected = computed(() =>
+    AI_SDK_PROVIDERS.includes(settingsStore.settings.aiProvider as AiSdkProviderId)
+  )
+  const isOpenAiCompatible = computed(() => settingsStore.settings.aiProvider === 'openai-compatible')
+  const canFetchModels = computed(() => {
+    if (!isAiSdkProviderSelected.value) return false
+    if (isOpenAiCompatible.value) {
+      return Boolean((settingsStore.settings.aiBaseUrl ?? '').trim())
+    }
+    return Boolean((settingsStore.settings.aiApiKey ?? '').trim())
+  })
+
+  const refreshModels = async () => {
+    if (!canFetchModels.value) {
+      clearModels()
+      return
+    }
+    await fetchModels({
+      provider: settingsStore.settings.aiProvider as AiSdkProviderId,
+      apiKey: settingsStore.settings.aiApiKey,
+      baseUrl: settingsStore.settings.aiBaseUrl,
+    })
+  }
 
   const refreshCopilotStatus = async () => {
     if (!window.copilotApi) return
@@ -100,8 +134,8 @@
   }
 
   onMounted(() => {
-    if (settingsStore.settings.aiProvider === 'openrouter') {
-      fetchModels()
+    if (isAiSdkProviderSelected.value) {
+      refreshModels()
     }
 
     if (settingsStore.settings.aiProvider === 'copilot') {
@@ -138,17 +172,22 @@
   })
 
   const onProviderChange = () => {
-    if (settingsStore.settings.aiProvider === 'openrouter') {
-      fetchModels()
-      window.copilotApi?.stop?.()
-    }
-
     if (settingsStore.settings.aiProvider === 'copilot') {
       copilotError.value = null
+      clearModels()
       refreshCopilotStatus()
+    } else {
+      settingsStore.settings.aiModelId = null
+      window.copilotApi?.stop?.()
+      refreshModels()
     }
 
     saveSettings()
+  }
+
+  const onCredentialsChange = () => {
+    saveSettings()
+    refreshModels()
   }
 
   const onToggleAiStatus = (enabled: boolean) => {
@@ -223,39 +262,13 @@
           @change="onProviderChange()"
           placeholder="Select the AI provider"
         >
-          <option value="openrouter">OpenRouter</option>
+          <option value="openai">OpenAI</option>
+          <option value="anthropic">Anthropic</option>
+          <option value="google">Google Gemini</option>
+          <option value="openai-compatible">OpenAI Compatible (Ollama, LM Studio, Custom)</option>
           <option value="copilot">GitHub Copilot</option>
         </SelectInput>
       </FormField>
-      <template v-if="settingsStore.settings.aiProvider === 'openrouter'">
-        <Divider class="mt-3" />
-        <FormField
-          class="mt-3"
-          label="Models"
-          align="start"
-          description="The model that handles AI completion requests."
-        >
-          <div>
-            <SelectInput
-              id="ai-model"
-              v-model="aiModelId"
-              @change="saveSettings()"
-              placeholder="Select the AI Model"
-              :disabled="loading || !!error"
-            >
-              <option v-if="loading" value="" disabled>Loading models...</option>
-              <option v-for="model in models" :key="model.id" :value="model.id">
-                {{ model.name }}
-              </option>
-            </SelectInput>
-            <p v-if="error" class="text-xs text-red-500 mt-1">It is impossible to fetch models: {{ error }}</p>
-          </div>
-        </FormField>
-        <p class="text-xs opacity-70 mt-3">
-          GPT-4o-mini is recommended. Larger models offer better performance but require more time for responses, making
-          autocompletion less immediate and useful.
-        </p>
-      </template>
       <template v-if="isCopilotProvider">
         <Divider class="mt-3" />
         <FormField class="mt-3" label="Status">
@@ -298,6 +311,25 @@
         </div>
       </template>
       <template v-if="!isCopilotProvider">
+        <template v-if="isOpenAiCompatible">
+          <Divider class="mt-3" />
+          <FormField
+            class="mt-3"
+            label="Base URL"
+            align="start"
+            description="OpenAI-compatible endpoint URL (e.g. Ollama or LM Studio)."
+          >
+            <TextInput
+              id="ai-base-url"
+              type="text"
+              class="w-full"
+              v-model="aiBaseUrl"
+              @change="onCredentialsChange()"
+              placeholder="http://localhost:11434/v1"
+            />
+          </FormField>
+        </template>
+
         <Divider class="mt-3" />
         <FormField
           class="mt-3"
@@ -311,14 +343,65 @@
             type="password"
             class="w-full"
             v-model="aiApiKey"
-            @change="saveSettings()"
-            placeholder="Insert your API key here"
+            @change="onCredentialsChange()"
+            :placeholder="
+              isOpenAiCompatible ? 'Optional API key (leave empty for local servers)' : 'Insert your API key here'
+            "
           />
         </FormField>
 
         <p class="text-xs opacity-70 mt-3">
           Your API key is stored locally and only used to send requests to the selected provider.
         </p>
+
+        <template v-if="isAiSdkProviderSelected">
+          <Divider class="mt-3" />
+          <FormField
+            class="mt-3"
+            label="Models"
+            align="start"
+            description="Models fetched dynamically from the selected provider."
+          >
+            <div class="flex items-center gap-2">
+              <SelectInput
+                id="ai-model"
+                class="flex-1"
+                v-model="aiModelId"
+                @change="saveSettings()"
+                placeholder="Select the AI Model"
+                :disabled="loading || !canFetchModels || models.length === 0"
+              >
+                <option v-if="loading" value="" disabled>Loading models...</option>
+                <option v-for="model in models" :key="model.id" :value="model.id">
+                  {{ model.name }}
+                </option>
+              </SelectInput>
+              <PrimaryButton
+                id="refresh-ai-models"
+                type="button"
+                @click="refreshModels()"
+                :disabled="loading || !canFetchModels"
+                title="Refresh models"
+              >
+                <ArrowPathIcon class="w-4 h-4" :class="{ 'animate-spin': loading }" />
+              </PrimaryButton>
+            </div>
+          </FormField>
+          <Alert v-if="!canFetchModels" variant="info" class="mt-3">
+            {{
+              isOpenAiCompatible
+                ? 'Enter a Base URL above to fetch available models.'
+                : 'Enter your API key above to fetch available models.'
+            }}
+          </Alert>
+          <Alert v-else-if="error" variant="error" title="Unable to fetch models" class="mt-3">
+            {{ error }}
+          </Alert>
+          <p class="text-xs opacity-70 mt-3">
+            Fast, lightweight models (such as gpt-4o-mini, claude-3-5-haiku, or gemini-2.5-flash) are recommended for
+            responsive inline autocompletion.
+          </p>
+        </template>
 
         <Title class="mt-12">Customization prompt</Title>
         <Divider class="mt-3" />

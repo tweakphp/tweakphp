@@ -36,6 +36,13 @@ export const normalizeLanguageServer = (value: unknown): LanguageServer => {
   return value === 'phpantom' ? 'phpantom' : 'intelephense'
 }
 
+export const normalizeAiProvider = (value: unknown): string | null => {
+  if (typeof value !== 'string' || !value || value === 'openrouter') {
+    return null
+  }
+  return value
+}
+
 const defaultSettings: Settings = {
   version: app.getVersion(),
   laravelPath: laravelPath,
@@ -61,6 +68,7 @@ const defaultSettings: Settings = {
   aiProvider: null,
   aiModelId: null,
   aiApiKey: null,
+  aiBaseUrl: null,
   aiPromptTemplateGenerateCodeFromComment: '',
   aiPromptTemplateCompleteComment: '',
   aiPromptTemplateCompleteCode: '',
@@ -195,9 +203,10 @@ export const getSettings = () => {
       windowHeight: settingsJson.windowHeight || defaultSettings.windowHeight,
       intelephenseLicenseKey: settingsJson.intelephenseLicenseKey || '',
       aiStatus: settingsJson.aiStatus || defaultSettings.aiStatus,
-      aiProvider: settingsJson.aiProvider || null,
+      aiProvider: normalizeAiProvider(settingsJson.aiProvider),
       aiModelId: settingsJson.aiModelId || null,
       aiApiKey: settingsJson.aiApiKey || null,
+      aiBaseUrl: settingsJson.aiBaseUrl || null,
       aiPromptTemplateGenerateCodeFromComment:
         settingsJson.aiPromptTemplateGenerateCodeFromComment !== undefined
           ? settingsJson.aiPromptTemplateGenerateCodeFromComment
@@ -217,7 +226,8 @@ export const getSettings = () => {
     if (
       settingsJson.version !== defaultSettings.version ||
       settingsJson.laravelPath !== defaultSettings.laravelPath ||
-      settingsJson.dockerKubectlExecutionTimeoutSeconds !== settings.dockerKubectlExecutionTimeoutSeconds
+      settingsJson.dockerKubectlExecutionTimeoutSeconds !== settings.dockerKubectlExecutionTimeoutSeconds ||
+      settingsJson.aiProvider === 'openrouter'
     ) {
       setSettings(settings)
     }

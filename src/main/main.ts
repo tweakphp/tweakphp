@@ -19,9 +19,8 @@ import { initStorageIpc } from './ipc/storage-ipc.ts'
 import url from 'url'
 
 import { fixPath } from './utils/fix-path.ts'
-import { AiCompletion } from './tools/ai-completion.ts'
+import { initAiIpc } from './ai/index.ts'
 import { CopilotLspService } from './tools/copilot-lsp.ts'
-import { Tab } from '../types/tab.type.ts'
 import { initLogger } from './utils/logger.ts'
 
 Object.assign(console, log.functions)
@@ -232,15 +231,8 @@ const copilotLsp = new CopilotLspService({
     window?.webContents?.send(channel, payload)
   },
 })
-const aiService = new AiCompletion()
 
-ipcMain.handle('ai:get-completion', async (_event, { context, tab }) => {
-  try {
-    return await aiService.getCompletions(context, tab as Tab)
-  } catch (error: any) {
-    return { completion: [], error: error.message }
-  }
-})
+initAiIpc()
 
 ipcMain.handle('copilot:sign-in', async () => {
   try {

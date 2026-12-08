@@ -1,5 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { detectPhpPaths, getSettings, setSettings, init, settingsPath, normalizeLanguageServer } from './settings'
+import path from 'path'
+import {
+  detectPhpPaths,
+  getSettings,
+  setSettings,
+  init,
+  settingsPath,
+  normalizeLanguageServer,
+  normalizeAiProvider,
+} from './settings'
 import { execSync } from 'child_process'
 import * as fs from 'node:fs'
 
@@ -246,6 +255,26 @@ describe('Settings Management (settings.ts)', () => {
       consoleErrorSpy.mockRestore()
     })
 
+    it('normalizes legacy openrouter aiProvider to null and preserves aiBaseUrl', () => {
+      vi.mocked(fs.existsSync).mockReturnValue(true)
+      vi.mocked(fs.readFileSync).mockReturnValue(
+        Buffer.from(
+          JSON.stringify({
+            version: '0.13.1',
+            laravelPath: path.join('/mocked/home', '.tweakphp_dev', 'laravel'),
+            dockerKubectlExecutionTimeoutSeconds: 60,
+            aiProvider: 'openrouter',
+            aiBaseUrl: 'http://localhost:11434/v1',
+          })
+        )
+      )
+
+      const settings = getSettings()
+      expect(settings.aiProvider).toBeNull()
+      expect(settings.aiBaseUrl).toBe('http://localhost:11434/v1')
+      expect(fs.writeFileSync).toHaveBeenCalled()
+    })
+
     it('normalizes Docker and Kubernetes execution timeouts', () => {
       vi.mocked(fs.existsSync).mockReturnValue(true)
       vi.mocked(fs.readFileSync).mockReturnValue(
@@ -253,6 +282,23 @@ describe('Settings Management (settings.ts)', () => {
       )
 
       expect(getSettings().dockerKubectlExecutionTimeoutSeconds).toBe(3600)
+    })
+  })
+
+  describe('normalizeAiProvider', () => {
+    it('maps legacy openrouter and empty values to null', () => {
+      expect(normalizeAiProvider('openrouter')).toBeNull()
+      expect(normalizeAiProvider('')).toBeNull()
+      expect(normalizeAiProvider(null)).toBeNull()
+      expect(normalizeAiProvider(undefined)).toBeNull()
+    })
+
+    it('preserves valid provider identifiers', () => {
+      expect(normalizeAiProvider('openai')).toBe('openai')
+      expect(normalizeAiProvider('anthropic')).toBe('anthropic')
+      expect(normalizeAiProvider('google')).toBe('google')
+      expect(normalizeAiProvider('openai-compatible')).toBe('openai-compatible')
+      expect(normalizeAiProvider('copilot')).toBe('copilot')
     })
   })
 

@@ -27,6 +27,7 @@ export interface Settings {
   aiProvider?: string | null
   aiModelId?: string | null
   aiApiKey?: string | null
+  aiBaseUrl?: string | null
   aiPromptTemplateGenerateCodeFromComment: string
   aiPromptTemplateCompleteComment: string
   aiPromptTemplateCompleteCode: string
