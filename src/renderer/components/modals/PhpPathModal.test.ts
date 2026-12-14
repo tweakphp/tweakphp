@@ -164,4 +164,40 @@ describe('PhpPathModal', () => {
     expect(document.querySelector<HTMLInputElement>('input[aria-label="PHP executable path"]')!.value).toBe('/new/php')
     wrapper.unmount()
   })
+
+  it('shows WSL troubleshooting alert when opened for wsl-php-invalid and resets on close', async () => {
+    settingsState.php = 'C:\\php\\php.exe'
+    const wrapper = mount(PhpPathModal, { attachTo: document.body })
+
+    events.dispatchEvent(
+      new CustomEvent('settings.php-required', {
+        detail: {
+          tabId: 7,
+          reason: 'wsl-php-invalid',
+          distro: 'Ubuntu',
+          details: 'tweakphp: 1: exec: php: not found',
+        },
+      })
+    )
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('PHP not found in WSL (Ubuntu)')
+    expect(document.body.textContent).toContain('Could not run PHP inside WSL')
+    expect(document.body.textContent).toContain('C:\\php\\php.exe')
+    expect(document.body.textContent).toContain('tweakphp: 1: exec: php: not found')
+    expect(document.body.textContent).toContain('sudo apt install php-cli')
+
+    const cancelButton = Array.from(document.querySelectorAll('button')).find(button =>
+      button.textContent?.includes('Cancel')
+    )!
+    cancelButton.click()
+    await flushPromises()
+
+    requestPhpPath(7)
+    await flushPromises()
+    expect(document.body.textContent).toContain('PHP path is not set')
+    expect(document.body.textContent).not.toContain('Could not run PHP inside WSL')
+
+    wrapper.unmount()
+  })
 })

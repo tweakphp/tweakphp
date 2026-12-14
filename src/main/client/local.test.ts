@@ -9,7 +9,8 @@ import {
   resolveWslDistro,
   getWslDistros,
 } from './local'
-import { exec, execFile, execFileSync, execSync } from 'child_process'
+import { exec, execFile, execFileSync, execSync, spawn } from 'child_process'
+import { EventEmitter } from 'events'
 import { app } from 'electron'
 
 // Mock child_process
@@ -18,6 +19,7 @@ vi.mock('child_process', () => ({
   execSync: vi.fn(),
   execFile: vi.fn(),
   execFileSync: vi.fn(),
+  spawn: vi.fn(),
 }))
 
 // Mock electron
@@ -628,6 +630,111 @@ describe('LocalClient WSL Support', () => {
       await client.stop()
 
       expect(execFile).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('LocalClient executeStreaming WSL failure detection', () => {
+    const createMockChild = () => {
+      const child = new EventEmitter() as any
+      child.stdout = new EventEmitter()
+      child.stderr = new EventEmitter()
+      return child
+    }
+
+    it('emits wsl.php-invalid when a WSL project fails with php not found', async () => {
+      const child = createMockChild()
+      vi.mocked(spawn).mockReturnValue(child)
+
+      const client = new LocalClient({
+        type: 'local',
+        path: '\\\\wsl.localhost\\Ubuntu\\home\\david\\project',
+        php: 'C:\\php\\php.exe',
+      })
+
+      const events: any[] = []
+      const runPromise = client.executeStreaming('echo 1;', undefined, e => events.push(e))
+
+      child.stderr.emit('data', Buffer.from('tweakphp: 1: exec: php: not found\n'))
+      child.emit('close', 127)
+      await runPromise
+
+      expect(events).toContainEqual({
+        type: 'output',
+        index: 0,
+        data: 'tweakphp: 1: exec: php: not found',
+      })
+      expect(events).toContainEqual({
+        type: 'wsl.php-invalid',
+        distro: 'Ubuntu',
+        details: 'tweakphp: 1: exec: php: not found',
+      })
+    })
+
+    it('emits wsl.php-invalid when wsl.exe reports missing distro in UTF-16LE stdout', async () => {
+      const child = createMockChild()
+      vi.mocked(spawn).mockReturnValue(child)
+
+      const client = new LocalClient({
+        type: 'local',
+        path: '\\\\wsl.localhost\\MissingDistro\\home\\david\\project',
+        php: 'C:\\php\\php.exe',
+      })
+
+      const events: any[] = []
+      const runPromise = client.executeStreaming('echo 1;', undefined, e => events.push(e))
+
+      const utf16Msg = Buffer.from('Error code: Wsl/Service/WSL_E_DISTRO_NOT_FOUND\r\n', 'utf16le')
+      child.stdout.emit('data', utf16Msg)
+      child.emit('close', 4294967295)
+      await runPromise
+
+      expect(events).toContainEqual({
+        type: 'wsl.php-invalid',
+        distro: 'MissingDistro',
+        details: 'Error code: Wsl/Service/WSL_E_DISTRO_NOT_FOUND',
+      })
+    })
+
+    it('does not emit wsl.php-invalid when PHP started and emitted TWEAKPHP_ERROR', async () => {
+      const child = createMockChild()
+      vi.mocked(spawn).mockReturnValue(child)
+
+      const client = new LocalClient({
+        type: 'local',
+        path: '\\\\wsl.localhost\\Ubuntu\\home\\david\\project',
+        php: '\\\\wsl.localhost\\Ubuntu\\usr\\bin\\php',
+      })
+
+      const events: any[] = []
+      const runPromise = client.executeStreaming('invalid(', undefined, e => events.push(e))
+
+      child.stdout.emit('data', Buffer.from('TWEAKPHP_ERROR:{"message":"syntax error"}\n'))
+      child.stderr.emit('data', Buffer.from('PHP Parse error: not found'))
+      child.emit('close', 255)
+      await runPromise
+
+      expect(events.some(e => e.type === 'wsl.php-invalid')).toBe(false)
+    })
+
+    it('does not emit wsl.php-invalid for non-WSL Windows projects', async () => {
+      setPlatform('win32')
+      const child = createMockChild()
+      vi.mocked(spawn).mockReturnValue(child)
+
+      const client = new LocalClient({
+        type: 'local',
+        path: 'C:\\Users\\David\\project',
+        php: 'C:\\php\\php.exe',
+      })
+
+      const events: any[] = []
+      const runPromise = client.executeStreaming('echo 1;', undefined, e => events.push(e))
+
+      child.stderr.emit('data', Buffer.from("'C:\\php\\php.exe' is not recognized"))
+      child.emit('close', 1)
+      await runPromise
+
+      expect(events.some(e => e.type === 'wsl.php-invalid')).toBe(false)
     })
   })
 })
