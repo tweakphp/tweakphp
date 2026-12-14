@@ -48,6 +48,10 @@ jobs:
         run: |
           set -euo pipefail
           TAG="v$VERSION"
+          PRERELEASE=false
+          if [[ "$VERSION" == *-* ]]; then
+            PRERELEASE=true
+          fi
           COMMIT="$(git rev-parse HEAD)"
           RELEASE="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -c --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)] | first // empty')"
           TAG_REF="$(git ls-remote --tags origin "refs/tags/$TAG" "refs/tags/$TAG^{}")"
@@ -59,17 +63,21 @@ jobs:
 
           if [ -n "$RELEASE" ]; then
             [ "$(jq -r .draft <<< "$RELEASE")" = true ] || { echo 'Release is already published' >&2; exit 1; }
+            RELEASE_ID="$(jq -r .id <<< "$RELEASE")"
             if [ -z "$TAG_REF" ]; then
               TARGET="$(jq -r .target_commitish <<< "$RELEASE")"
               TARGET_ENCODED="$(node -p 'encodeURIComponent(process.argv[1])' "$TARGET")"
               TARGET_COMMIT="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TARGET_ENCODED" --jq .sha)"
               [ "$TARGET_COMMIT" = "$COMMIT" ] || { echo 'Draft release targets a different commit' >&2; exit 1; }
-              RELEASE_ID="$(jq -r .id <<< "$RELEASE")"
-              gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -f target_commitish="$COMMIT" > /dev/null
+              gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+                -f target_commitish="$COMMIT" -F prerelease="$PRERELEASE" > /dev/null
+            else
+              gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+                -F prerelease="$PRERELEASE" > /dev/null
             fi
           else
             gh api "repos/$GITHUB_REPOSITORY/releases" \
-              -f tag_name="$TAG" -f target_commitish="$COMMIT" -f name="$TAG" -F draft=true > /dev/null
+              -f tag_name="$TAG" -f target_commitish="$COMMIT" -f name="$TAG" -F draft=true -F prerelease="$PRERELEASE" > /dev/null
           fi
 
           echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
@@ -172,7 +180,7 @@ jobs:
           while IFS= read -r -d '' file; do
             gh release upload "$TAG" "$file" --clobber
             count=$((count + 1))
-          done < <(find release -maxdepth 1 -type f \( -name '*.dmg' -o -name '*.zip' -o -name '*.blockmap' -o -name 'latest*.yml' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.snap' -o -name '*.exe' \) -print0)
+          done < <(find release -maxdepth 1 -type f \( -name '*.dmg' -o -name '*.zip' -o -name '*.blockmap' -o -name 'latest*.yml' -o -name 'alpha*.yml' -o -name 'beta*.yml' -o -name 'rc*.yml' -o -name 'preview*.yml' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.snap' -o -name '*.exe' \) -print0)
           [ "$count" -gt 0 ] || { echo 'No release packages found' >&2; exit 1; }
 
       - name: Clean up Apple keychain

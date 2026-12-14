@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { detectPhpPaths, getSettings, setSettings, init, settingsPath, normalizeLanguageServer } from './settings'
+import {
+  detectPhpPaths,
+  getSettings,
+  setSettings,
+  init,
+  settingsPath,
+  normalizeLanguageServer,
+  normalizeReleaseChannel,
+} from './settings'
 import { execSync } from 'child_process'
 import * as fs from 'node:fs'
 
@@ -84,6 +92,15 @@ describe('Settings Management (settings.ts)', () => {
       vi.mocked(fs.readFileSync).mockReturnValue(Buffer.from(JSON.stringify({ languageServer: 'phpantom' })))
 
       expect(getSettings().languageServer).toBe('phpantom')
+    })
+
+    it('defaults releaseChannel to default and reads stored preview channel', () => {
+      vi.mocked(fs.existsSync).mockReturnValue(true)
+      vi.mocked(fs.readFileSync).mockReturnValueOnce(Buffer.from(JSON.stringify({})))
+      expect(getSettings().releaseChannel).toBe('default')
+
+      vi.mocked(fs.readFileSync).mockReturnValueOnce(Buffer.from(JSON.stringify({ releaseChannel: 'preview' })))
+      expect(getSettings().releaseChannel).toBe('preview')
     })
 
     it('returns merged settings when settings.json exists', () => {
@@ -267,6 +284,20 @@ describe('Settings Management (settings.ts)', () => {
       expect(normalizeLanguageServer('')).toBe('intelephense')
       expect(normalizeLanguageServer('phpactor')).toBe('intelephense')
       expect(normalizeLanguageServer(42)).toBe('intelephense')
+    })
+  })
+
+  describe('normalizeReleaseChannel', () => {
+    it('accepts default and preview channels', () => {
+      expect(normalizeReleaseChannel('default')).toBe('default')
+      expect(normalizeReleaseChannel('preview')).toBe('preview')
+    })
+
+    it('falls back to default for unknown or missing values', () => {
+      expect(normalizeReleaseChannel(undefined)).toBe('default')
+      expect(normalizeReleaseChannel('')).toBe('default')
+      expect(normalizeReleaseChannel('beta')).toBe('default')
+      expect(normalizeReleaseChannel(42)).toBe('default')
     })
   })
 

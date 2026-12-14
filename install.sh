@@ -15,6 +15,7 @@ APP="TweakPHP"
 REPO="tweakphp/tweakphp"
 DOWNLOAD_BASE="https://github.com/${REPO}/releases/download"
 LATEST_BASE="https://github.com/${REPO}/releases/latest/download"
+RELEASES_API="https://api.github.com/repos/${REPO}/releases?per_page=30"
 ICON_URL="https://raw.githubusercontent.com/${REPO}/main/build/icon.png"
 
 MUTED='\033[0;2m'
@@ -27,6 +28,7 @@ NC='\033[0m' # No Color
 LINUX_PREFIX="/opt/tweakphp"
 
 requested_version=""
+release_channel="default"
 force_appimage=false
 no_desktop=false
 do_uninstall=false
@@ -35,6 +37,7 @@ do_uninstall=false
 SUDO=""
 meta_channel="latest"
 meta_file=""
+resolved_preview_tag=""
 ASSET_BASE=""
 release_version=""
 tmp_dir=""
@@ -47,7 +50,9 @@ Usage: install.sh [options]
 
 Options:
     -h, --help            Display this help message
-    -v, --version <ver>   Install a specific version (e.g. 0.14.1 or v0.14.1)
+    -v, --version <ver>   Install a specific version (e.g. 0.14.1 or 1.15.0-alpha.1)
+    -c, --channel <type>  Release channel to install: default or preview (default: default)
+    -p, --preview         Shortcut for --channel preview
     -a, --appimage        Force the AppImage install method on Linux (default:
                           the native .deb/.rpm package is used when available)
         --no-desktop      Skip the desktop entry and icon (Linux AppImage only)
@@ -55,6 +60,8 @@ Options:
 
 Examples:
     curl -fsSL https://raw.githubusercontent.com/${REPO}/main/install.sh | bash
+    curl -fsSL https://raw.githubusercontent.com/${REPO}/main/install.sh | bash -s -- --preview
+    ./install.sh --channel preview
     ./install.sh --version 0.14.1
     ./install.sh --appimage
     ./install.sh --uninstall
@@ -110,6 +117,206 @@ yml_sha() {
     ' "$1"
 }
 
+# Select the highest SemVer non-draft tag from a GitHub Releases API JSON file.
+select_latest_release_tag() {
+    awk '
+        function cmp_semver(a, b,    ac, bc, ap, bp, na, nb, i, maxn, a_num, b_num, a_dash, b_dash, a_core, b_core, a_pre, b_pre) {
+            sub(/^[vV]/, "", a)
+            sub(/^[vV]/, "", b)
+            sub(/\+.*$/, "", a)
+            sub(/\+.*$/, "", b)
+
+            a_dash = index(a, "-")
+            if (a_dash > 0) {
+                a_core = substr(a, 1, a_dash - 1)
+                a_pre = substr(a, a_dash + 1)
+            } else {
+                a_core = a
+                a_pre = ""
+            }
+
+            b_dash = index(b, "-")
+            if (b_dash > 0) {
+                b_core = substr(b, 1, b_dash - 1)
+                b_pre = substr(b, b_dash + 1)
+            } else {
+                b_core = b
+                b_pre = ""
+            }
+
+            if (a_core !~ /^[0-9]+\.[0-9]+\.[0-9]+$/) return -1
+            if (b_core !~ /^[0-9]+\.[0-9]+\.[0-9]+$/) return 1
+
+            split(a_core, ac, ".")
+            split(b_core, bc, ".")
+            for (i = 1; i <= 3; i++) {
+                if ((ac[i] + 0) > (bc[i] + 0)) return 1
+                if ((ac[i] + 0) < (bc[i] + 0)) return -1
+            }
+
+            if (a_pre == "" && b_pre == "") return 0
+            if (a_pre == "") return 1
+            if (b_pre == "") return -1
+
+            na = split(a_pre, ap, ".")
+            nb = split(b_pre, bp, ".")
+            maxn = (na < nb ? na : nb)
+            for (i = 1; i <= maxn; i++) {
+                a_num = (ap[i] ~ /^[0-9]+$/)
+                b_num = (bp[i] ~ /^[0-9]+$/)
+                if (a_num && b_num) {
+                    if ((ap[i] + 0) > (bp[i] + 0)) return 1
+                    if ((ap[i] + 0) < (bp[i] + 0)) return -1
+                } else if (a_num && !b_num) {
+                    return -1
+                } else if (!a_num && b_num) {
+                    return 1
+                } else {
+                    if (ap[i] > bp[i]) return 1
+                    if (ap[i] < bp[i]) return -1
+                }
+            }
+            if (na > nb) return 1
+            if (na < nb) return -1
+            return 0
+        }
+
+        function finish_release() {
+            if (tag_name != "" && draft != "true") {
+                if (tag_name ~ /^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/) {
+                    if (best_tag == "" || cmp_semver(tag_name, best_tag) > 0) {
+                        best_tag = tag_name
+                    }
+                }
+            }
+            tag_name = ""
+            draft = ""
+        }
+
+        BEGIN {
+            depth = 0
+            in_str = 0
+            esc = 0
+            expect_key = 0
+            saw_colon = 0
+            pending_key = ""
+            val_buf = ""
+            cur_str = ""
+            best_tag = ""
+        }
+
+        {
+            line = $0
+            len = length(line)
+            for (i = 1; i <= len; i++) {
+                ch = substr(line, i, 1)
+
+                if (in_str) {
+                    if (esc) {
+                        cur_str = cur_str ch
+                        esc = 0
+                    } else if (ch == "\\") {
+                        esc = 1
+                    } else if (ch == "\"") {
+                        in_str = 0
+                        if (depth == 1) {
+                            if (expect_key) {
+                                pending_key = cur_str
+                                expect_key = 0
+                            } else if (saw_colon) {
+                                if (pending_key == "tag_name") {
+                                    tag_name = cur_str
+                                }
+                                pending_key = ""
+                                saw_colon = 0
+                            }
+                        }
+                        cur_str = ""
+                    } else {
+                        cur_str = cur_str ch
+                    }
+                    continue
+                }
+
+                if (ch == "\"") {
+                    in_str = 1
+                    cur_str = ""
+                    continue
+                }
+
+                if (ch == "{") {
+                    depth++
+                    if (depth == 1) {
+                        tag_name = ""
+                        draft = ""
+                        expect_key = 1
+                        saw_colon = 0
+                        pending_key = ""
+                        val_buf = ""
+                    }
+                    continue
+                }
+
+                if (ch == "}") {
+                    if (depth == 1) {
+                        if (saw_colon && pending_key == "draft" && val_buf != "") {
+                            draft = val_buf
+                        }
+                        finish_release()
+                        pending_key = ""
+                        saw_colon = 0
+                        val_buf = ""
+                        expect_key = 0
+                    }
+                    depth--
+                    continue
+                }
+
+                if (depth != 1) {
+                    continue
+                }
+
+                if (ch == ":") {
+                    if (pending_key != "") {
+                        saw_colon = 1
+                        val_buf = ""
+                    }
+                } else if (ch == ",") {
+                    if (saw_colon && pending_key == "draft" && val_buf != "") {
+                        draft = val_buf
+                    }
+                    pending_key = ""
+                    saw_colon = 0
+                    val_buf = ""
+                    expect_key = 1
+                } else if (saw_colon && ch !~ /[ \t\r\n]/) {
+                    val_buf = val_buf ch
+                }
+            }
+        }
+
+        END {
+            print best_tag
+        }
+    ' "$1"
+}
+
+resolve_preview_tag() {
+    if [ -n "$resolved_preview_tag" ]; then
+        return
+    fi
+
+    local releases_json="$tmp_dir/releases.json"
+    if ! curl -fsSL -H "Accept: application/vnd.github+json" -o "$releases_json" "$RELEASES_API"; then
+        die "Could not fetch releases list ($RELEASES_API). Check your internet connection or pass --version <ver>."
+    fi
+
+    resolved_preview_tag=$(select_latest_release_tag "$releases_json")
+    if [ -z "$resolved_preview_tag" ]; then
+        die "No published releases found at https://github.com/${REPO}/releases"
+    fi
+}
+
 # Download the electron-builder metadata file for a release ("latest" or "vX.Y.Z").
 # Sets: meta_channel, meta_file, ASSET_BASE, release_version.
 get_meta() {
@@ -117,6 +324,9 @@ get_meta() {
     meta_channel="latest"
     if [ -n "$requested_version" ]; then
         meta_channel="v${requested_version#v}"
+    elif [ "$release_channel" = "preview" ]; then
+        resolve_preview_tag
+        meta_channel="$resolved_preview_tag"
     fi
 
     if [ "$meta_channel" = "latest" ]; then
@@ -129,7 +339,28 @@ get_meta() {
 
     meta_file="$tmp_dir/$yml_name"
     if ! curl -fsSL -o "$meta_file" "$meta_url"; then
-        die "Could not fetch release metadata ($meta_url). Check the requested version and the available releases at https://github.com/${REPO}/releases"
+        local pre_channel=""
+        local ver_no_v="${meta_channel#v}"
+        case "$ver_no_v" in
+            *-*)
+                pre_channel="${ver_no_v#*-}"
+                pre_channel="${pre_channel%%.*}"
+                pre_channel="${pre_channel%%+*}"
+                ;;
+        esac
+
+        local fallback_loaded=false
+        if [ -n "$pre_channel" ] && [ "$meta_channel" != "latest" ]; then
+            local alt_yml="${pre_channel}${yml_name#latest}"
+            local alt_url="$ASSET_BASE/$alt_yml"
+            if curl -fsSL -o "$meta_file" "$alt_url"; then
+                fallback_loaded=true
+            fi
+        fi
+
+        if [ "$fallback_loaded" != "true" ]; then
+            die "Could not fetch release metadata ($meta_url). Check the requested version and the available releases at https://github.com/${REPO}/releases"
+        fi
     fi
 
     release_version=$(yml_version "$meta_file")
@@ -549,6 +780,20 @@ while [ $# -gt 0 ]; do
                 die "--version requires a version argument, e.g. --version 0.14.1"
             fi
             ;;
+        -c | --channel | --branch)
+            if [ -n "${2:-}" ]; then
+                release_channel="$2"
+                shift
+            else
+                die "$1 requires a channel argument (default or preview)"
+            fi
+            ;;
+        --channel=* | --branch=*)
+            release_channel="${1#*=}"
+            ;;
+        -p | --preview)
+            release_channel="preview"
+            ;;
         -a | --appimage)
             force_appimage=true
             ;;
@@ -576,13 +821,23 @@ case "$(uname -s)" in
         ;;
 esac
 
+case "$release_channel" in
+    default | preview) ;;
+    *)
+        die "Invalid channel: $release_channel (expected 'default' or 'preview')"
+        ;;
+esac
+
 if [ -n "$requested_version" ]; then
     requested_version="${requested_version#v}"
     case "$requested_version" in
-        *[!0-9.]*)
-            die "Invalid version: $requested_version (expected e.g. 0.14.1)"
+        *[!0-9A-Za-z.-]*)
+            die "Invalid version: $requested_version (expected e.g. 0.14.1 or 1.15.0-alpha.1)"
             ;;
     esac
+    if ! printf '%s' "$requested_version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+        die "Invalid version: $requested_version (expected e.g. 0.14.1 or 1.15.0-alpha.1)"
+    fi
 fi
 
 if [ "$do_uninstall" = "true" ]; then
@@ -600,6 +855,8 @@ trap 'rm -rf "$tmp_dir"' EXIT
 print_message "${MUTED}Installing ${NC}$APP"
 if [ -n "$requested_version" ]; then
     print_message "${MUTED}Requested version: ${NC}$requested_version"
+elif [ "$release_channel" = "preview" ]; then
+    print_message "${MUTED}Resolving latest preview release...${NC}"
 else
     print_message "${MUTED}Resolving latest stable release...${NC}"
 fi

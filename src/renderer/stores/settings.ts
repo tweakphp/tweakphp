@@ -23,6 +23,7 @@ export const useSettingsStore = defineStore('settings', () => {
     layout: 'vertical',
     outputMode: 'output',
     languageServer: 'intelephense',
+    releaseChannel: 'default',
     vimMode: 'off',
     stackedDump: 'extended',
     windowWidth: 1100,
@@ -64,6 +65,7 @@ export const useSettingsStore = defineStore('settings', () => {
     if (!themes.value.includes(merged.theme)) {
       merged.theme = defaultSettings.theme
     }
+    merged.releaseChannel = merged.releaseChannel === 'preview' ? 'preview' : 'default'
     settings.value = merged
   }
 

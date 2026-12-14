@@ -2,7 +2,7 @@ import path from 'path'
 import * as fs from 'node:fs'
 import * as lsp from './lsp/index'
 import { app, ipcMain } from 'electron'
-import { Settings, LanguageServer } from '../types/settings.type'
+import { Settings, LanguageServer, ReleaseChannel } from '../types/settings.type'
 import os from 'os'
 import { isWindows } from './system/platform.ts'
 import { exec } from 'child_process'
@@ -36,6 +36,10 @@ export const normalizeLanguageServer = (value: unknown): LanguageServer => {
   return value === 'phpantom' ? 'phpantom' : 'intelephense'
 }
 
+export const normalizeReleaseChannel = (value: unknown): ReleaseChannel => {
+  return value === 'preview' ? 'preview' : 'default'
+}
+
 const defaultSettings: Settings = {
   version: app.getVersion(),
   laravelPath: laravelPath,
@@ -52,6 +56,7 @@ const defaultSettings: Settings = {
   layout: 'vertical',
   outputMode: 'output',
   languageServer: 'intelephense',
+  releaseChannel: 'default',
   vimMode: 'off',
   stackedDump: 'extended',
   windowWidth: 1100,
@@ -122,6 +127,9 @@ export const setSettings = (data: Settings) => {
   data.dockerKubectlExecutionTimeoutSeconds = normalizeDockerKubectlExecutionTimeoutSeconds(
     data.dockerKubectlExecutionTimeoutSeconds
   )
+  if (data.releaseChannel !== undefined) {
+    data.releaseChannel = normalizeReleaseChannel(data.releaseChannel)
+  }
   // Write atomically via a temp file in the same directory so interrupted writes do not leave a NUL-filled settings.json.
   const tmpPath = `${settingsPath}.${process.pid}.tmp`
   try {
@@ -189,6 +197,7 @@ export const getSettings = () => {
       layout: settingsJson.layout || defaultSettings.layout,
       outputMode: resolveOutputMode(settingsJson),
       languageServer: normalizeLanguageServer(settingsJson.languageServer),
+      releaseChannel: normalizeReleaseChannel(settingsJson.releaseChannel),
       vimMode: settingsJson.vimMode || defaultSettings.vimMode,
       stackedDump: settingsJson.stackedDump || defaultSettings.stackedDump,
       windowWidth: settingsJson.windowWidth || defaultSettings.windowWidth,

@@ -215,6 +215,11 @@
       updateStore.setDownloading(false)
       updateStore.resetDownloadProgress()
     })
+    window.ipcRenderer.on('update.error', () => {
+      updateStore.setChecking(false)
+      updateStore.setDownloading(false)
+      updateStore.resetDownloadProgress()
+    })
     window.ipcRenderer.on('init.reply', async (e: any) => {
       settingsStore.setSettings(e.settings)
       await sidebarWidthStore.ready

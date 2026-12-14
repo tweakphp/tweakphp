@@ -2,13 +2,23 @@ import { autoUpdater } from 'electron-updater'
 import { UpdateInfo, CancellationToken } from 'builder-util-runtime'
 import { ipcMain } from 'electron'
 import { window } from '../main'
+import { getSettings, normalizeReleaseChannel } from '../settings'
+import { ReleaseChannel } from '../../types/settings.type'
 
-let update: UpdateInfo
+let update: UpdateInfo | undefined
 let testProgressInterval: NodeJS.Timeout | null = null
 let cancellationToken: CancellationToken | null = null
 
+export const applyReleaseChannel = (channel?: unknown): ReleaseChannel => {
+  const resolved = normalizeReleaseChannel(channel ?? getSettings().releaseChannel)
+  autoUpdater.allowPrerelease = resolved === 'preview'
+  autoUpdater.allowDowngrade = false
+  return resolved
+}
+
 export const init = async () => {
   autoUpdater.autoDownload = false
+  applyReleaseChannel()
   if (process.env.NODE_ENV === 'development') {
     autoUpdater.forceDevUpdateConfig = true
   }
@@ -17,6 +27,7 @@ export const init = async () => {
     window.webContents.send('update.available', info)
   })
   autoUpdater.on('update-not-available', (info: UpdateInfo) => {
+    update = undefined
     window.webContents.send('update.not-available', info)
   })
   autoUpdater.on('error', error => {
@@ -24,6 +35,8 @@ export const init = async () => {
     // In dev mode, send not-available to stop the checking state
     if (process.env.NODE_ENV === 'development') {
       window.webContents.send('update.not-available', {})
+    } else {
+      window.webContents.send('update.error')
     }
   })
   autoUpdater.on('download-progress', progressInfo => {
@@ -38,14 +51,21 @@ export const init = async () => {
     window.webContents.send('update.downloaded')
     autoUpdater.quitAndInstall()
   })
-  ipcMain.on('update.check', () => {
-    checkForUpdates()
+  ipcMain.on('update.check', (_event, channel?: unknown) => {
+    void checkForUpdates(channel)
   })
   ipcMain.on('update.download', async (): Promise<void> => {
-    window.webContents.send('update.available', update)
+    if (update) {
+      window.webContents.send('update.available', update)
+    }
     // Create a new cancellation token for this download
     cancellationToken = new CancellationToken()
-    await autoUpdater.downloadUpdate(cancellationToken)
+    try {
+      await autoUpdater.downloadUpdate(cancellationToken)
+    } catch (error) {
+      console.error('Failed to download update:', error)
+      window.webContents.send('update.error')
+    }
   })
 
   ipcMain.on('update.test-progress', () => {
@@ -95,7 +115,9 @@ export const init = async () => {
   })
 }
 
-export const checkForUpdates = async () => {
+export const checkForUpdates = async (channel?: unknown) => {
+  update = undefined
+  applyReleaseChannel(channel)
   window.webContents.send('update.checking')
 
   // In development mode, just simulate no update available
@@ -110,5 +132,6 @@ export const checkForUpdates = async () => {
     await autoUpdater.checkForUpdates()
   } catch (error) {
     console.error('Failed to check for updates:', error)
+    window.webContents.send('update.error')
   }
 }

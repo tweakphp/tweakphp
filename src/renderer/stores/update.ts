@@ -32,6 +32,11 @@ export const useUpdateStore = defineStore('update', () => {
     void storage.set(repositoryStorageKeys.update, info)
   }
 
+  const clearUpdate = (): void => {
+    update.value = undefined
+    void storage.remove(repositoryStorageKeys.update)
+  }
+
   const setChecking = (value: boolean): void => {
     checking.value = value
   }
@@ -54,7 +59,7 @@ export const useUpdateStore = defineStore('update', () => {
   }
 
   const isUpdateAvailable = (currentVersion: string, newVersion?: string) => {
-    if (newVersion) {
+    if (newVersion && semver.valid(currentVersion) && semver.valid(newVersion)) {
       return semver.gt(newVersion, currentVersion)
     }
 
@@ -64,6 +69,7 @@ export const useUpdateStore = defineStore('update', () => {
   return {
     update,
     setUpdate,
+    clearUpdate,
     checking,
     setChecking,
     downloading,
