@@ -68,6 +68,15 @@
     }, 2000)
   }
 
+  const onReleaseChannelChange = () => {
+    saveSettings()
+    if (!updateStore.downloading) {
+      updateStore.clearUpdate()
+      updateStore.setChecking(true)
+      window.ipcRenderer.send('update.check', settingsStore.settings.releaseChannel)
+    }
+  }
+
   const detectPhp = async () => {
     if (detecting.value) return
     clearDetectListener()
@@ -113,6 +122,24 @@
         <span v-if="!updateStore.downloading">{{ settingsStore.settings.version }}</span>
         <UpdateApp class="flex-1" />
       </div>
+    </FormField>
+    <FormField
+      class="mt-3"
+      label="Release channel"
+      align="start"
+      description="Choose which releases to download: Default installs stable releases only, while Preview includes pre-release builds that are unstable and may contain bugs or issues."
+      divider
+    >
+      <SelectInput
+        id="release-channel"
+        v-model="settingsStore.settings.releaseChannel"
+        :disabled="updateStore.downloading"
+        @change="onReleaseChannelChange()"
+        placeholder="Select"
+      >
+        <option value="default">Default (Stable)</option>
+        <option value="preview">Preview (Pre-release)</option>
+      </SelectInput>
     </FormField>
     <FormField
       class="mt-3"

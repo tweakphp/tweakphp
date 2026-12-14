@@ -65,4 +65,16 @@ describe('settings store', () => {
 
     expect(store.colors.foreground).toBe(themeColors.dracula.foreground)
   })
+
+  it('defaults releaseChannel to default and normalizes invalid persisted values', () => {
+    const store = useSettingsStore()
+
+    expect(store.settings.releaseChannel).toBe('default')
+
+    store.setSettings({ releaseChannel: 'preview' })
+    expect(store.settings.releaseChannel).toBe('preview')
+
+    store.setSettings({ releaseChannel: 'nightly' })
+    expect(store.settings.releaseChannel).toBe('default')
+  })
 })

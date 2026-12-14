@@ -34,7 +34,7 @@ Install the latest release from the terminal:
 curl -fsSL https://raw.githubusercontent.com/tweakphp/tweakphp/main/install.sh | bash
 ```
 
-The script picks the best package for your system: the native `.deb`/`.rpm` on Debian/Fedora-based distros, the AppImage elsewhere (extracted automatically when `libfuse2` is missing), and the universal app bundle on macOS. Every download is verified against the release checksums. Run it with `--help` for all options (`--version`, `--appimage`, `--uninstall`, ...).
+The script picks the best package for your system: the native `.deb`/`.rpm` on Debian/Fedora-based distros, the AppImage elsewhere (extracted automatically when `libfuse2` is missing), and the universal app bundle on macOS. Every download is verified against the release checksums. Run it with `--help` for all options (`--version`, `--channel`, `--preview`, `--appimage`, `--uninstall`, ...).
 
 ### macOS
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-  import { ref } from 'vue'
+  import { ref, onMounted, onBeforeUnmount } from 'vue'
   import PrimaryButton from './PrimaryButton.vue'
+  import SecondaryButton from './SecondaryButton.vue'
   import { useUpdateStore } from '../stores/update.ts'
   import { ArrowPathIcon, XMarkIcon } from '@heroicons/vue/24/outline'
   import { useSettingsStore } from '../stores/settings.ts'
@@ -12,9 +13,23 @@
   const updating = ref(false)
   const isDev = window.platformInfo.isDev()
 
+  const resetUpdatingState = () => {
+    updating.value = false
+  }
+
+  onMounted(() => {
+    window.ipcRenderer.on('update.downloaded', resetUpdatingState)
+    window.ipcRenderer.on('update.error', resetUpdatingState)
+  })
+
+  onBeforeUnmount(() => {
+    window.ipcRenderer.removeListener('update.downloaded', resetUpdatingState)
+    window.ipcRenderer.removeListener('update.error', resetUpdatingState)
+  })
+
   const checkForUpdates = () => {
     updateStore.setChecking(true)
-    window.ipcRenderer.send('update.check')
+    window.ipcRenderer.send('update.check', settingsStore.settings.releaseChannel)
   }
 
   const openChangelogModal = () => {

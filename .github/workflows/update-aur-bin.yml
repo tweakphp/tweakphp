@@ -15,6 +15,7 @@ permissions:
 
 jobs:
   update-aur:
+    if: github.event_name == 'workflow_dispatch' || github.event.release.prerelease != true
     runs-on: ubuntu-latest
     container:
       image: archlinux:latest
