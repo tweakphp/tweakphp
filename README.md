@@ -86,4 +86,12 @@ or with any other AUR helper.
 
 ### Windows
 
+#### WinGet
+
+```powershell
+winget install TweakPHP.TweakPHP
+```
+
+#### EXE Installer
+
 Download the `.exe` installer from the [releases page](https://github.com/tweakphp/tweakphp/releases) and run it.
