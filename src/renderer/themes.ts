@@ -38,3 +38,17 @@ export const installThemes = () => {
     monaco.editor.defineTheme(name, theme)
   }
 }
+
+export const registerDynamicTheme = (name: string, theme: monaco.editor.IStandaloneThemeData) => {
+  themes[name] = theme
+  themeColors[name] = theme.colors as Record<string, string>
+  if (themesInstalled) {
+    monaco.editor.defineTheme(name, theme)
+  }
+}
+
+export const applyEditorTheme = (name: string) => {
+  if (themesInstalled && themes[name]) {
+    monaco.editor.setTheme(name)
+  }
+}

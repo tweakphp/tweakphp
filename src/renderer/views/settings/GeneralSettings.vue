@@ -166,8 +166,12 @@
         @change="saveSettings()"
         placeholder="Select a theme"
       >
-        <option v-for="theme in settingsStore.themes" :value="theme">
-          {{ theme }}
+        <option v-for="theme in settingsStore.themes" :key="theme" :value="theme">
+          {{
+            theme === 'omarchy' && settingsStore.omarchyThemeName
+              ? `omarchy (${settingsStore.omarchyThemeName})`
+              : theme
+          }}
         </option>
       </SelectInput>
     </FormField>

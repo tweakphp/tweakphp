@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { applyPrimaryColors, hexToRgbChannels, primaryPaletteForTheme } from './theme-primary-colors'
+import {
+  applyPrimaryColors,
+  clearDynamicPrimaryPalette,
+  hexToRgbChannels,
+  primaryPaletteForTheme,
+  setDynamicPrimaryPalette,
+} from './theme-primary-colors'
 
 describe('primary colors', () => {
   it('converts hex colors to space separated rgb channels', () => {
@@ -35,5 +41,21 @@ describe('primary colors', () => {
 
     applyPrimaryColors('nord', root)
     expect(properties['--color-primary-500']).toBe('136 192 208')
+  })
+
+  it('supports registering and clearing dynamic primary palettes', () => {
+    const palette = {
+      300: '#e8dcc7',
+      400: '#decba9',
+      500: '#d4bd99',
+      600: '#9f8e73',
+      700: '#756854',
+    }
+
+    setDynamicPrimaryPalette('omarchy', palette)
+    expect(primaryPaletteForTheme('omarchy')).toEqual(palette)
+
+    clearDynamicPrimaryPalette('omarchy')
+    expect(primaryPaletteForTheme('omarchy')).toEqual(primaryPaletteForTheme('dracula'))
   })
 })

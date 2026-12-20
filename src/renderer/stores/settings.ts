@@ -1,11 +1,14 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { Settings } from '../../types/settings.type.ts'
+import { OMARCHY_THEME_ID, OmarchyThemeData } from '../../shared/omarchy-theme'
 import { themeNames, themeColors } from '../themes'
-import { applyPrimaryColors } from '../theme-primary-colors'
+import { applyPrimaryColors, clearDynamicPrimaryPalette, setDynamicPrimaryPalette } from '../theme-primary-colors'
 
 export const useSettingsStore = defineStore('settings', () => {
-  const themes = ref(themeNames)
+  const omarchyTheme = ref<OmarchyThemeData | null>(null)
+  const themes = computed(() => (omarchyTheme.value ? [...themeNames, OMARCHY_THEME_ID] : [...themeNames]))
+  const omarchyThemeName = computed(() => omarchyTheme.value?.name ?? null)
 
   let defaultSettings: Settings = {
     version: '',
@@ -54,8 +57,23 @@ export const useSettingsStore = defineStore('settings', () => {
   )
 
   const colors = computed(() => {
+    if (settings.value.theme === OMARCHY_THEME_ID && omarchyTheme.value) {
+      return omarchyTheme.value.monacoTheme.colors
+    }
     return themeColors[settings.value.theme as keyof typeof themeColors] ?? themeColors[defaultSettings.theme]
   })
+
+  const setOmarchyTheme = (data: OmarchyThemeData | null) => {
+    omarchyTheme.value = data
+    if (data) {
+      setDynamicPrimaryPalette(OMARCHY_THEME_ID, data.primaryPalette)
+      if (settings.value.theme === OMARCHY_THEME_ID) {
+        applyPrimaryColors(OMARCHY_THEME_ID)
+      }
+    } else {
+      clearDynamicPrimaryPalette(OMARCHY_THEME_ID)
+    }
+  }
 
   const setSettings = (s: any) => {
     const merged: Settings = { ...defaultSettings, ...s }
@@ -73,5 +91,5 @@ export const useSettingsStore = defineStore('settings', () => {
     })
   }
 
-  return { settings, themes, setSettings, update, colors }
+  return { settings, themes, omarchyTheme, omarchyThemeName, setOmarchyTheme, setSettings, update, colors }
 })

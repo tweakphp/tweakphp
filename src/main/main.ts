@@ -11,6 +11,7 @@ import * as laravel from './laravel'
 import * as updater from './system/updater.ts'
 import * as link from './system/link.ts'
 import * as tray from './system/tray.ts'
+import * as omarchyTheme from './system/omarchy-theme.ts'
 import * as mcp from './mcp/index.ts'
 
 import { runMigrations } from './db/migration.ts'
@@ -72,8 +73,8 @@ const createMainWindow = async () => {
 
   window = new BrowserWindow({
     title: 'TweakPHP',
-    minWidth: 1100,
-    minHeight: 700,
+    minWidth: 640,
+    minHeight: 400,
     width: settings.getSettings().windowWidth,
     height: settings.getSettings().windowHeight,
     show: false,
@@ -157,6 +158,7 @@ const createMainWindow = async () => {
 ipcMain.on('init', event => {
   event.sender.send('init.reply', {
     settings: settings.getSettings(),
+    omarchyTheme: omarchyTheme.getCurrentTheme(),
   })
 })
 
@@ -179,6 +181,7 @@ const initializeModules = async () => {
   await Promise.all([
     settings.init(),
     tray.init(),
+    omarchyTheme.init(() => window),
     updater.init(),
     link.init(),
     client.init(),
@@ -206,6 +209,7 @@ app.on('window-all-closed', () => {
 })
 
 app.on('before-quit', async () => {
+  omarchyTheme.stop()
   await lsp.shutdown()
   await copilotLsp.stop()
   const mcpServer = mcp.getMCPServer()
