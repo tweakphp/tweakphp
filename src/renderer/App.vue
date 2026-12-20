@@ -12,6 +12,8 @@
   import router from './router/index'
   import events from './events'
   import { useSettingsStore } from './stores/settings'
+  import { applyEditorTheme, registerDynamicTheme } from './themes'
+  import { OMARCHY_THEME_ID, type OmarchyThemeData } from '../shared/omarchy-theme'
   import { useLspStore } from './stores/lsp'
   import { clampSidebarWidth, sidebarWidthBounds, useSidebarWidthStore } from './stores/sidebar-width'
   import { initServices } from 'monaco-languageclient/vscode/services'
@@ -41,6 +43,28 @@
   const sidebarWidthStore = useSidebarWidthStore()
   const updateStore = useUpdateStore()
   const lspStore = useLspStore()
+
+  watch(
+    () => settingsStore.omarchyTheme,
+    omarchyTheme => {
+      if (!omarchyTheme) return
+      registerDynamicTheme(OMARCHY_THEME_ID, omarchyTheme.monacoTheme)
+      if (settingsStore.settings.theme === OMARCHY_THEME_ID) {
+        applyEditorTheme(OMARCHY_THEME_ID)
+      }
+    }
+  )
+
+  watch(
+    () => settingsStore.settings.theme,
+    theme => {
+      applyEditorTheme(theme)
+    }
+  )
+
+  const handleOmarchyThemeUpdated = (themeData: OmarchyThemeData) => {
+    settingsStore.setOmarchyTheme(themeData)
+  }
 
   watch(
     () => settingsStore.colors,
@@ -215,7 +239,12 @@
       updateStore.setDownloading(false)
       updateStore.resetDownloadProgress()
     })
+    window.ipcRenderer.on('omarchy-theme.updated', handleOmarchyThemeUpdated)
     window.ipcRenderer.on('init.reply', async (e: any) => {
+      if (e.omarchyTheme) {
+        settingsStore.setOmarchyTheme(e.omarchyTheme)
+        registerDynamicTheme(OMARCHY_THEME_ID, e.omarchyTheme.monacoTheme)
+      }
       settingsStore.setSettings(e.settings)
       await sidebarWidthStore.ready
       isSettingsReady.value = true
@@ -261,6 +290,7 @@
 
   onBeforeUnmount(() => {
     stopSidebarResize(false)
+    window.ipcRenderer.removeListener('omarchy-theme.updated', handleOmarchyThemeUpdated)
     window.removeEventListener('keydown', keydownListener)
     window.removeEventListener('resize', updateViewportWidth)
     window.removeEventListener('unhandledrejection', unhandledRejectionListener)
@@ -311,10 +341,10 @@
         borderColor: settingsStore.colors.border,
       }"
     >
-      <div class="relative h-full flex flex-col justify-between pb-10">
-        <WorkspaceList @open-new-project="newProjectModal.openModal()" />
-        <div class="absolute bottom-0 left-0 w-full border-t" :style="{ borderColor: settingsStore.colors.border }">
-          <SidebarItem class="relative px-3 -mt-[1px]">
+      <div class="h-full flex flex-col">
+        <WorkspaceList class="flex-1 min-h-0" @open-new-project="newProjectModal.openModal()" />
+        <div class="shrink-0 w-full border-t" :style="{ borderColor: settingsStore.colors.border }">
+          <SidebarItem class="relative px-3 border-b-0">
             <span
               v-if="
                 updateStore.update &&

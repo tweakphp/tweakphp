@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useSettingsStore } from './settings'
+import { buildOmarchyThemeData, OMARCHY_THEME_ID, parseOmarchyColorsToml } from '../../shared/omarchy-theme'
+import { primaryPaletteForTheme } from '../theme-primary-colors'
 
 const { themeNames, themeColors } = vi.hoisted(() => {
   const themeNames = ['dracula', 'nord']
@@ -64,5 +66,55 @@ describe('settings store', () => {
     const store = useSettingsStore()
 
     expect(store.colors.foreground).toBe(themeColors.dracula.foreground)
+  })
+
+  it('exposes omarchy theme when provided and updates colors live on changes', () => {
+    const store = useSettingsStore()
+
+    expect(store.themes).not.toContain(OMARCHY_THEME_ID)
+
+    const initial = buildOmarchyThemeData(
+      parseOmarchyColorsToml(`
+mode = "dark"
+background = "#1c1b19"
+foreground = "#f0e4c5"
+accent = "#d4bd99"
+`)!,
+      'mechanoonna'
+    )
+    store.setOmarchyTheme(initial)
+    store.setSettings({ theme: OMARCHY_THEME_ID })
+
+    expect(store.themes).toContain(OMARCHY_THEME_ID)
+    expect(store.omarchyThemeName).toBe('mechanoonna')
+    expect(store.settings.theme).toBe(OMARCHY_THEME_ID)
+    expect(store.colors.background).toBe('#1c1b19')
+    expect(primaryPaletteForTheme(OMARCHY_THEME_ID)[500]).toBe('#d4bd99')
+
+    const updated = buildOmarchyThemeData(
+      parseOmarchyColorsToml(`
+mode = "light"
+background = "#fffcf0"
+foreground = "#100f0f"
+accent = "#205ea6"
+`)!,
+      'flexoki-light'
+    )
+    store.setOmarchyTheme(updated)
+
+    expect(store.omarchyThemeName).toBe('flexoki-light')
+    expect(store.colors.background).toBe('#fffcf0')
+    expect(store.colors.foreground).toBe('#100f0f')
+    expect(primaryPaletteForTheme(OMARCHY_THEME_ID)[500]).toBe('#205ea6')
+
+    store.setOmarchyTheme(null)
+  })
+
+  it('falls back to default theme if omarchy is persisted but unavailable', () => {
+    const store = useSettingsStore()
+
+    store.setSettings({ theme: OMARCHY_THEME_ID })
+
+    expect(store.settings.theme).toBe('dracula')
   })
 })

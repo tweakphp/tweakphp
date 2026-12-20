@@ -1,3 +1,5 @@
+import type { PrimaryPalette } from '../shared/omarchy-theme'
+
 /**
  * Accent palette behind the app-wide `primary` Tailwind color.
  *
@@ -5,7 +7,15 @@
  * tailwind.config.js) so the accent can follow the selected editor theme.
  * Shades 300–700 cover every `primary-*` class currently in use.
  */
-type PrimaryPalette = Record<300 | 400 | 500 | 600 | 700, string>
+const dynamicPrimaryPalettes: Record<string, PrimaryPalette> = {}
+
+export const setDynamicPrimaryPalette = (theme: string, palette: PrimaryPalette): void => {
+  dynamicPrimaryPalettes[theme] = palette
+}
+
+export const clearDynamicPrimaryPalette = (theme: string): void => {
+  delete dynamicPrimaryPalettes[theme]
+}
 
 const themePrimaryPalettes: Record<string, PrimaryPalette> = {
   'dracula': {
@@ -84,7 +94,7 @@ export const hexToRgbChannels = (hex: string): string => {
 }
 
 export const primaryPaletteForTheme = (theme: string): PrimaryPalette => {
-  return themePrimaryPalettes[theme] ?? themePrimaryPalettes[defaultTheme]
+  return dynamicPrimaryPalettes[theme] ?? themePrimaryPalettes[theme] ?? themePrimaryPalettes[defaultTheme]
 }
 
 // Writes the `--color-primary-*` variables for the given theme on the root
